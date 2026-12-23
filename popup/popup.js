@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const CHECKS = ['enabled', 'showAvatar', 'showName', 'showMedia', 'showComposer', 'useTimestamps'];
+  const CHECKS = ['enabled', 'showAvatar', 'showName', 'showMedia', 'showShadow', 'showComposer', 'useTimestamps'];
   const RANGE_KEYS = ['density', 'speed', 'fontScale', 'opacity', 'area', 'maxChars'];
   const STATIC_TEXT_IDS = [
     ['lbl-subtitle', 'subtitle'],
@@ -15,6 +15,7 @@
     ['lbl-showAvatar', 'showAvatar'],
     ['lbl-showName', 'showName'],
     ['lbl-showMedia', 'showMedia'],
+    ['lbl-showShadow', 'showShadow'],
     ['lbl-showComposer', 'showComposer'],
     ['lbl-useTimestamps', 'useTimestamps'],
     ['reset', 'reset'],
@@ -137,6 +138,8 @@
     // Xem trước: mỗi bình luận có độ sâu riêng (gần = to, nhanh, rõ; xa = nhỏ, chậm, mờ)
     const showAv = $('showAvatar').checked;
     const showNm = $('showName').checked;
+    const previewEl = document.querySelector('.preview');
+    if (previewEl) previewEl.classList.toggle('no-shadow', !$('showShadow').checked);
     document.querySelectorAll('.pv-item').forEach((item) => {
       const z = +item.dataset.z;
       const scale = 0.8 + 0.3 * z;
@@ -147,6 +150,8 @@
       item.style.animationDelay = `-${item.dataset.delay}s`;
       item.querySelector('.pv-avatar').style.display = showAv ? '' : 'none';
       item.querySelector('.pv-name').style.display = showNm ? '' : 'none';
+      const badge = item.querySelector('.pv-badge');
+      if (badge) badge.style.display = showNm ? '' : 'none';
       item.querySelector('.pv-head').style.display = showAv || showNm ? '' : 'none';
     });
   }

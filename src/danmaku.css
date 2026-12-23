@@ -61,6 +61,49 @@
   font-weight: 700;
   line-height: 1.25;
 }
+/* Huy hiệu tích xanh (Verified) & Nghệ sĩ chính thức (Official Artist) */
+.ytdm-badge {
+  flex: none;
+  width: calc(var(--ytdm-name) * 0.94);
+  height: calc(var(--ytdm-name) * 0.94);
+  margin-left: calc(var(--ytdm-font) * -0.1);
+  fill: rgba(255, 255, 255, 0.92);
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85));
+}
+.ytdm-badge-verified {
+  fill: #e8f1ff;
+}
+.ytdm-badge-artist {
+  fill: #fff;
+}
+
+/* Bình luận được tác giả tim: avatar phát sáng hào quang đỏ (Glow red) */
+.ytdm-hearted .ytdm-avatar {
+  box-shadow:
+    0 0 8px 2px rgba(255, 36, 36, 0.92),
+    0 0 18px 6px rgba(255, 20, 20, 0.58),
+    0 0 32px 10px rgba(220, 0, 0, 0.34);
+}
+
+/* Tuỳ chọn tắt bóng đổ (Drop shadow) cho các bình luận đang bay (vẫn giữ hào quang đỏ tim) */
+.ytdm-layer.ytdm-no-shadow .ytdm-item {
+  text-shadow: none;
+}
+.ytdm-layer.ytdm-no-shadow .ytdm-item:not(.ytdm-hearted) .ytdm-avatar {
+  box-shadow: none;
+}
+.ytdm-layer.ytdm-no-shadow .ytdm-media {
+  box-shadow: none;
+}
+.ytdm-layer.ytdm-no-shadow .ytdm-badge {
+  filter: none;
+}
+
+/* Từng ký tự phát sáng bay lơ lửng khi vừa nhấn Enter */
+.ytdm-char {
+  display: inline-block;
+  will-change: transform, opacity, filter;
+}
 
 /* Dòng dưới: nội dung bình luận (lớn) */
 .ytdm-text {
@@ -257,6 +300,23 @@
   pointer-events: auto !important;
   overflow: visible !important;
   transition: width 0.15s cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+/* Tắt hoàn toàn các lớp hover ::before / ::after mặc định của .ytp-button & .ytp-chapter-title
+ * để không bị 2 shape tròn/viên nhộng đè lên nhau khi di chuột vào ô nhập */
+.ytdm-composer.ytp-button.ytp-chapter-title:hover,
+.ytdm-composer.ytp-button.ytp-chapter-title:focus-within {
+  background: transparent !important;
+}
+.ytdm-composer.ytp-button.ytp-chapter-title::before,
+.ytdm-composer.ytp-button.ytp-chapter-title::after,
+.ytdm-composer.ytp-button.ytp-chapter-title:hover::before,
+.ytdm-composer.ytp-button.ytp-chapter-title:hover::after {
+  content: none !important;
+  display: none !important;
+  background: transparent !important;
+}
+.ytdm-composer.ytp-button.ytp-chapter-title:hover .ytdm-input::placeholder {
+  opacity: 0.92;
 }
 /* Đường kẻ mảnh ngăn cách giữa ô nhập bình luận và cụm nút điều khiển bên phải */
 .ytdm-sep {

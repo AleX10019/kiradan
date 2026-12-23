@@ -153,6 +153,9 @@ class YtdmScheduleBuilder {
         author: c.author,
         avatar: c.avatar,
         isCreator: !!c.isCreator,
+        isHearted: !!c.isHearted,
+        isVerified: !!c.isVerified,
+        isArtist: !!c.isArtist,
         likes: c.likes || 0,
         time: 0,
       };

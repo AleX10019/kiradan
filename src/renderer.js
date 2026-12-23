@@ -69,6 +69,7 @@ class YtdmRenderer {
     const prev = this.settings;
     this.settings = { ...s };
     this.layer.style.setProperty('--ytdm-opacity', String(s.opacity));
+    this.layer.classList.toggle('ytdm-no-shadow', s.showShadow === false);
     const changed = !prev || ['fontScale', 'area', 'speed', 'showAvatar', 'showName', 'showMedia']
       .some((k) => prev[k] !== s[k]);
     if (changed) this.clearEls();
@@ -162,6 +163,7 @@ class YtdmRenderer {
     if (s.showName && it.author) {
       ctx.font = `700 ${this.nameSize}px ${YTDM_FONT_FAMILY}`;
       hw += ctx.measureText(it.author).width;
+      if (it.isArtist || it.isVerified) hw += this.nameSize * 1.15;
     }
     let mw = 0;
     let mh = 0;
@@ -273,16 +275,27 @@ class YtdmRenderer {
     const w = Math.ceil(g.w * scale);
     const h = g.h;
     const v = (this.W + w) / (this._baseDur() * 1.02);
-    // Lúc vừa nhấn Enter: hiện trọn ở phía phải màn hình rồi bay sang trái cùng dòng bình luận
-    const inset = Math.min(w + this.W * 0.06, this.W * 0.48);
-    const t0 = it.time - inset / v;
+    const chars = Array.from(it.text || '');
+    const stepS = Math.min(0.042, Math.max(0.014, 0.34 / Math.max(1, chars.length)));
+    // Thời gian từng chữ cái bay lơ lửng tới vị trí chỉ định + thời gian tăng tốc mượt theo dòng chạy
+    const arriveDur = 0.62 + Math.min(0.45, Math.max(0, chars.length - 1) * stepS);
+    const rampDur = 0.72;
+    const inset = Math.min(w + this.W * 0.08, this.W * 0.48);
+    const xStart = Math.max(24, this.W - inset);
+    const launchT = it.time;
+    const t1 = launchT + arriveDur + 0.5 * rampDur + (xStart + w) / v;
     const span = this._span(h);
     return {
       key: 'u:' + it.id,
       item: it,
       mine: true,
-      t0,
-      t1: t0 + (this.W + w) / v,
+      t0: launchT,
+      t1,
+      launchT,
+      arriveDur,
+      rampDur,
+      stepS,
+      xStart,
       v,
       w,
       z: 1,
@@ -291,6 +304,18 @@ class YtdmRenderer {
       g,
       h,
     };
+  }
+
+  /* Toạ độ X mượt cho bình luận người dùng: đứng lơ lửng tại vị trí đích khi từng chữ bay tới,
+   * sau khi hết phát sáng thì tăng tốc êm từ 0 → v rồi bay đều cùng các bình luận khác. */
+  _userX(rec, t) {
+    const moveStart = rec.launchT + rec.arriveDur;
+    if (t <= moveStart) return rec.xStart;
+    const dt = t - moveStart;
+    const dist = dt < rec.rampDur
+      ? 0.5 * rec.v * (dt * dt) / rec.rampDur
+      : 0.5 * rec.v * rec.rampDur + rec.v * (dt - rec.rampDur);
+    return rec.xStart - dist;
   }
 
   _pickUserLane(rec) {
@@ -375,6 +400,32 @@ class YtdmRenderer {
     }
   }
 
+  _buildBadgeIcon(kind) {
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('class', 'ytdm-badge ' + (kind === 'artist' ? 'ytdm-badge-artist' : 'ytdm-badge-verified'));
+    if (kind === 'artist') {
+      // Nốt nhạc nghệ sĩ chính thức (Official Artist Channel)
+      const note = document.createElementNS(NS, 'path');
+      note.setAttribute('d', 'M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z');
+      svg.appendChild(note);
+    } else {
+      // Tích xanh xác minh (Verified badge)
+      const bg = document.createElementNS(NS, 'circle');
+      bg.setAttribute('cx', '12');
+      bg.setAttribute('cy', '12');
+      bg.setAttribute('r', '10');
+      bg.setAttribute('fill', '#3ea6ff');
+      const check = document.createElementNS(NS, 'path');
+      check.setAttribute('d', 'M9.8 16.6L5.6 12.4l1.5-1.5 2.7 2.7 6.9-6.9 1.5 1.5z');
+      check.setAttribute('fill', '#ffffff');
+      svg.append(bg, check);
+    }
+    return svg;
+  }
+
   /* ---------- DOM ---------- */
   _populateComment(target, rec) {
     const it = rec.item;
@@ -397,6 +448,8 @@ class YtdmRenderer {
         name.className = 'ytdm-name';
         name.textContent = it.author;
         head.appendChild(name);
+        if (it.isArtist) head.appendChild(this._buildBadgeIcon('artist'));
+        else if (it.isVerified) head.appendChild(this._buildBadgeIcon('verified'));
       }
       target.appendChild(head);
     }
@@ -404,7 +457,17 @@ class YtdmRenderer {
     if (it.text) {
       const text = document.createElement('div');
       text.className = 'ytdm-text';
-      text.textContent = it.text;
+      if (rec.mine && rec.intro) {
+        // Tách từng ký tự để bay lơ lửng phát sáng từng chữ cái (n / i / c / e)
+        for (const ch of Array.from(it.text)) {
+          const sp = document.createElement('span');
+          sp.className = 'ytdm-char';
+          sp.textContent = ch === ' ' ? '\u00A0' : ch;
+          text.appendChild(sp);
+        }
+      } else {
+        text.textContent = it.text;
+      }
       target.appendChild(text);
     }
 
@@ -437,7 +500,10 @@ class YtdmRenderer {
       return el;
     }
 
-    el.className = 'ytdm-item' + (it.isCreator ? ' ytdm-creator' : '') + (it.image ? ' ytdm-has-media' : '');
+    el.className = 'ytdm-item'
+      + (it.isCreator ? ' ytdm-creator' : '')
+      + (it.isHearted ? ' ytdm-hearted' : '')
+      + (it.image ? ' ytdm-has-media' : '');
     el.style.zIndex = String(10 + Math.round(rec.z * 100));
     el.style.setProperty('--ytdm-depth', (0.62 + 0.38 * rec.z).toFixed(3));
     this._populateComment(el, rec);
@@ -445,38 +511,110 @@ class YtdmRenderer {
     return el;
   }
 
-  /* Hiệu ứng phóng lò xo + ánh sáng blend cộng (plus-lighter) bay vọt lên rồi hoà vào dòng chạy. */
+  /* Hiệu ứng từng ký tự phát sáng bay lơ lửng (n / i / c / e) từ thanh nhập tới vị trí chỉ định,
+   * hết phát sáng rồi hoà nhập và trôi dần theo các bình luận khác. */
   _playIntro(entry, rec, x) {
     const fromRect = rec.intro;
     rec.intro = null;
     const fly = entry.el.firstChild;
     if (!fly || typeof fly.animate !== 'function') return;
-    const lr = this.layer.getBoundingClientRect();
-    const dx = fromRect.left + fromRect.width / 2 - lr.left - (x + rec.w / 2);
-    const dy = fromRect.top + fromRect.height / 2 - lr.top - (rec.y + rec.h / 2);
 
-    // 1. Bình luận bay vọt theo đường lò xo từ ô nhập lên làn phía trên
-    fly.animate(
-      [
-        {
-          transform: `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(0.62)`,
-          opacity: 0.25,
-          filter: 'blur(2.5px) brightness(1.45)',
-        },
-        {
-          transform: 'translate(0, 0) scale(1)',
-          opacity: 1,
-          filter: 'blur(0) brightness(1)',
-        },
-      ],
-      { duration: 680, easing: YTDM_SPRING },
-    );
-    fly.classList.add('ytdm-mine-launch');
-    setTimeout(() => fly.classList.remove('ytdm-mine-launch'), 1650);
+    const chars = Array.from(fly.querySelectorAll('.ytdm-char'));
+    const head = fly.querySelector('.ytdm-head');
+    const stepMs = Math.round((rec.stepS || 0.036) * 1000);
+    const charDur = 900;
+    const totalMs = Math.max(0, chars.length - 1) * stepMs + charDur;
+    const noShadow = this.settings.showShadow === false;
+    const restShadow = noShadow
+      ? 'none'
+      : '0 0 1px rgba(0, 0, 0, 0.95), 0 0 3px rgba(0, 0, 0, 0.75), 1px 1px 2px rgba(0, 0, 0, 0.9)';
 
-    // 2. Hào quang & tia sáng cộng (blend Add / plus-lighter) bám theo đúng toạ độ bình luận
-    //    khi bay lên, sáng rõ để dễ nhìn rồi tắt dần hoà nhập hoàn toàn vào các bình luận đang chạy.
+    const originY = fromRect.top + fromRect.height * 0.5;
+    const originBaseX = fromRect.left + 16;
+    const maxOriginSpan = Math.max(20, fromRect.width - 44);
+
+    if (chars.length) {
+      chars.forEach((sp, i) => {
+        const cr = sp.getBoundingClientRect();
+        const srcX = originBaseX + Math.min(i * 8.5, maxOriginSpan);
+        const dx = srcX - (cr.left + cr.width * 0.5);
+        const dy = originY - (cr.top + cr.height * 0.5);
+        // Tạo độ lơ lửng tự nhiên nhẹ cho từng chữ cái
+        const lift = 12 + (i % 3) * 5;
+        const sway = ((i % 2 === 0 ? -1 : 1) * (6 + (i % 4) * 2));
+        const tilt = (i % 2 === 0 ? -1 : 1) * 5;
+
+        sp.animate(
+          [
+            {
+              transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(0.55) rotate(${tilt}deg)`,
+              opacity: 0,
+              filter: 'blur(3px)',
+              textShadow: '0 0 18px rgba(255, 255, 255, 1), 0 0 32px rgba(120, 205, 255, 0.95)',
+              offset: 0,
+            },
+            {
+              transform: `translate3d(${(dx * 0.62 + sway).toFixed(1)}px, ${(dy * 0.58 - lift).toFixed(1)}px, 0) scale(1.1) rotate(${(-tilt * 0.45).toFixed(1)}deg)`,
+              opacity: 1,
+              filter: 'blur(0.4px)',
+              textShadow: '0 0 20px rgba(255, 255, 255, 1), 0 0 36px rgba(125, 210, 255, 0.95)',
+              offset: 0.28,
+            },
+            {
+              transform: `translate3d(${(dx * 0.1 + sway * 0.35).toFixed(1)}px, ${(-lift * 0.72).toFixed(1)}px, 0) scale(1.06) rotate(0deg)`,
+              opacity: 1,
+              filter: 'blur(0px)',
+              textShadow: '0 0 14px rgba(255, 255, 255, 0.92), 0 0 26px rgba(130, 210, 255, 0.72)',
+              offset: 0.64,
+            },
+            {
+              transform: 'translate3d(0, 0, 0) scale(1) rotate(0deg)',
+              opacity: 1,
+              filter: 'blur(0px)',
+              textShadow: '0 0 6px rgba(255, 255, 255, 0.45), 0 0 12px rgba(130, 210, 255, 0.35)',
+              offset: 0.84,
+            },
+            {
+              transform: 'translate3d(0, 0, 0) scale(1) rotate(0deg)',
+              opacity: 1,
+              filter: 'blur(0px)',
+              textShadow: restShadow,
+              offset: 1,
+            },
+          ],
+          {
+            duration: charDur,
+            delay: i * stepMs,
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            fill: 'backwards',
+          },
+        );
+      });
+
+      // Sau khi các chữ đáp xong và hết phát sáng, gộp lại thành text thường cho nhẹ DOM
+      entry.mergeTimer = setTimeout(() => {
+        const textEl = fly.querySelector('.ytdm-text');
+        if (textEl && textEl.isConnected) textEl.textContent = rec.item.text;
+        entry.mergeTimer = 0;
+      }, totalMs + 120);
+    }
+
+    if (head) {
+      head.animate(
+        [
+          { transform: 'translate3d(0, 14px, 0) scale(0.88)', opacity: 0, filter: 'blur(2px) brightness(1.3)' },
+          { transform: 'translate3d(0, -2px, 0) scale(1.02)', opacity: 1, filter: 'blur(0) brightness(1.15)', offset: 0.65 },
+          { transform: 'translate3d(0, 0, 0) scale(1)', opacity: 1, filter: 'none' },
+        ],
+        { duration: 760, delay: 110, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' },
+      );
+    }
+
+    // Hào quang blend Add (plus-lighter) dịu đi dần và tắt hẳn khi bình luận bắt đầu trôi theo dòng
     if (this.flareLayer && this.flareLayer.isConnected) {
+      const lr = this.layer.getBoundingClientRect();
+      const dx = fromRect.left + fromRect.width / 2 - lr.left - (x + rec.w / 2);
+      const dy = originY - lr.top - (rec.y + rec.h / 2);
       const flareWrap = document.createElement('div');
       flareWrap.className = 'ytdm-flare-wrap';
       flareWrap.style.width = rec.w + 'px';
@@ -500,10 +638,10 @@ class YtdmRenderer {
 
       flareFly.animate(
         [
-          { transform: `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(0.55)` },
+          { transform: `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(0.5)` },
           { transform: 'translate(0, 0) scale(1)' },
         ],
-        { duration: 680, easing: YTDM_SPRING },
+        { duration: 760, easing: YTDM_SPRING },
       );
 
       entry.flareTimer = setTimeout(() => {
@@ -512,12 +650,13 @@ class YtdmRenderer {
           entry.flare = null;
           entry.flareTimer = 0;
         }
-      }, 1750);
+      }, Math.max(1650, totalMs + 350));
     }
   }
 
   _removeEntry(entry) {
     entry.el.remove();
+    if (entry.mergeTimer) clearTimeout(entry.mergeTimer);
     if (entry.flareTimer) clearTimeout(entry.flareTimer);
     if (entry.flare) entry.flare.remove();
   }
@@ -530,14 +669,14 @@ class YtdmRenderer {
   _show(rec, t, frame) {
     let entry = this.els.get(rec.key);
     if (!entry) {
-      entry = { el: this._createEl(rec), rec, x: NaN, flare: null, flareTimer: 0 };
+      entry = { el: this._createEl(rec), rec, x: NaN, flare: null, flareTimer: 0, mergeTimer: 0 };
       this.els.set(rec.key, entry);
     } else if (entry.rec !== rec) {
       entry.rec = rec;
       entry.x = NaN;
     }
     entry.stamp = frame;
-    const x = this.W - (t - rec.t0) * rec.v;
+    const x = rec.mine ? this._userX(rec, t) : (this.W - (t - rec.t0) * rec.v);
     if (x !== entry.x || entry.y !== rec.y) {
       entry.x = x;
       entry.y = rec.y;

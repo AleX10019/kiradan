@@ -189,6 +189,18 @@ function ytdmFromEntity(p, videoId, ...extras) {
   const image = ytdmExtractImage(p, ...extras);
   if (!text && !image) return null;
   const avatarSrc = p.avatar && p.avatar.image && p.avatar.image.sources && p.avatar.image.sources[0];
+
+  let isHearted = false;
+  for (const ex of extras) {
+    const ts = ex && (ex.engagementToolbarStateEntityPayload || ex);
+    if (ts && typeof ts.heartState === 'string' && ts.heartState === 'TOOLBAR_HEART_STATE_HEARTED') {
+      isHearted = true;
+      break;
+    }
+  }
+  const isArtist = !!author.isArtist;
+  const isVerified = !!author.isVerified;
+
   return {
     id: props.commentId || p.key || text || (image && image.url),
     text,
@@ -197,6 +209,9 @@ function ytdmFromEntity(p, videoId, ...extras) {
     avatar: author.avatarThumbnailUrl || (avatarSrc && avatarSrc.url) || '',
     likes: ytdmParseCount(toolbar.likeCountNotliked || ''),
     isCreator: !!author.isCreator,
+    isHearted,
+    isVerified,
+    isArtist,
     timestamps: ytdmTimestampsFromRuns(content.commandRuns, videoId),
   };
 }
@@ -209,6 +224,26 @@ function ytdmFromRenderer(r, videoId) {
   if (!text && !image) return null;
   const thumbs = (r.authorThumbnail && r.authorThumbnail.thumbnails) || [];
   const vc = r.voteCount || {};
+
+  const heartR = r.actionButtons && r.actionButtons.commentActionButtonsRenderer
+    && r.actionButtons.commentActionButtonsRenderer.creatorHeart
+    && r.actionButtons.commentActionButtonsRenderer.creatorHeart.creatorHeartRenderer;
+  const isHearted = !!(heartR && heartR.isHearted);
+
+  let isVerified = false;
+  let isArtist = false;
+  for (const b of r.authorBadges || []) {
+    const mb = b && b.metadataBadgeRenderer;
+    if (!mb) continue;
+    const st = String(mb.style || '');
+    const ic = String((mb.icon && mb.icon.iconType) || '');
+    if (st === 'BADGE_STYLE_TYPE_VERIFIED_ARTIST' || ic === 'OFFICIAL_ARTIST_BADGE' || ic === 'MUSIC') {
+      isArtist = true;
+    } else if (st === 'BADGE_STYLE_TYPE_VERIFIED' || ic === 'CHECK_CIRCLE_THICK' || ic === 'CHECK') {
+      isVerified = true;
+    }
+  }
+
   return {
     id: r.commentId || text || (image && image.url),
     text,
@@ -217,6 +252,9 @@ function ytdmFromRenderer(r, videoId) {
     avatar: thumbs.length ? thumbs[thumbs.length - 1].url : '',
     likes: ytdmParseCount(vc.simpleText || (vc.runs || []).map((x) => x.text).join('')),
     isCreator: !!r.authorIsChannelOwner,
+    isHearted,
+    isVerified,
+    isArtist,
     timestamps: ytdmTimestampsFromRuns(ct.runs, videoId),
   };
 }
@@ -289,16 +327,22 @@ function ytdmParsePage(data, videoId) {
         const key = vm && vm.commentKey;
         let c = null;
         if (key && entities.has(key)) {
-          used.add(entities.get(key));
+          const entity = entities.get(key);
+          used.add(entity);
           const extras = [vm];
+          const tsKey = (entity.properties && entity.properties.toolbarStateKey)
+            || entity.toolbarStateKey
+            || (vm && vm.toolbarStateKey);
+          if (tsKey && allEntities.has(tsKey)) extras.push(allEntities.get(tsKey));
           if (vm) {
             for (const vk of Object.keys(vm)) {
-              if (vk !== 'commentKey' && vk.endsWith('Key') && typeof vm[vk] === 'string' && allEntities.has(vm[vk])) {
+              if (vk !== 'commentKey' && vk !== 'toolbarStateKey' && vk.endsWith('Key')
+                && typeof vm[vk] === 'string' && allEntities.has(vm[vk])) {
                 extras.push(allEntities.get(vm[vk]));
               }
             }
           }
-          c = ytdmFromEntity(entities.get(key), videoId, ...extras);
+          c = ytdmFromEntity(entity, videoId, ...extras);
         } else if (ctr.comment && ctr.comment.commentRenderer) {
           c = ytdmFromRenderer(ctr.comment.commentRenderer, videoId);
         }
@@ -314,7 +358,8 @@ function ytdmParsePage(data, videoId) {
   if (!comments.length && entities.size) {
     for (const p of new Set(entities.values())) {
       if (used.has(p)) continue;
-      const c = ytdmFromEntity(p, videoId);
+      const tsKey = (p.properties && p.properties.toolbarStateKey) || p.toolbarStateKey;
+      const c = ytdmFromEntity(p, videoId, tsKey ? allEntities.get(tsKey) : null);
       if (c) comments.push(c);
     }
   }

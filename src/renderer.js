@@ -27,6 +27,11 @@ class YtdmRenderer {
     this.video = video;
     this.settings = { ...settings };
 
+    // Lớp làm tối nền video tạm thời trong hoạt ảnh đăng bình luận (nằm dưới lớp bình luận)
+    this.dimLayer = document.createElement('div');
+    this.dimLayer.className = 'ytdm-dim-layer';
+    this._dimAnim = null;
+
     this.layer = document.createElement('div');
     this.layer.className = 'ytdm-layer';
     // Lớp ánh sáng cộng (mix-blend-mode: plus-lighter) nằm cùng stacking context với video
@@ -34,9 +39,11 @@ class YtdmRenderer {
     this.flareLayer.className = 'ytdm-flare-layer';
     const container = player.querySelector(':scope > .html5-video-container');
     if (container) {
-      container.after(this.layer);
+      container.after(this.dimLayer);
+      this.dimLayer.after(this.layer);
       this.layer.after(this.flareLayer);
     } else {
+      player.appendChild(this.dimLayer);
       player.appendChild(this.layer);
       player.appendChild(this.flareLayer);
     }
@@ -70,6 +77,7 @@ class YtdmRenderer {
     this.settings = { ...s };
     this.layer.style.setProperty('--ytdm-opacity', String(s.opacity));
     this.layer.classList.toggle('ytdm-no-shadow', s.showShadow === false);
+    if (s.dimOnPost === false) this._stopDim();
     const changed = !prev || ['fontScale', 'area', 'speed', 'showAvatar', 'showName', 'showMedia']
       .some((k) => prev[k] !== s[k]);
     if (changed) this.clearEls();
@@ -610,6 +618,10 @@ class YtdmRenderer {
       );
     }
 
+    if (this.settings.dimOnPost !== false) {
+      this._triggerDim(Math.max(1250, totalMs + 240));
+    }
+
     // Hào quang blend Add (plus-lighter) dịu đi dần và tắt hẳn khi bình luận bắt đầu trôi theo dòng
     if (this.flareLayer && this.flareLayer.isConnected) {
       const lr = this.layer.getBoundingClientRect();
@@ -654,6 +666,45 @@ class YtdmRenderer {
     }
   }
 
+  _triggerDim(durationMs) {
+    if (!this.dimLayer || !this.dimLayer.isConnected || typeof this.dimLayer.animate !== 'function') return;
+    let startOpacity = 0;
+    if (this._dimAnim) {
+      try {
+        startOpacity = parseFloat(getComputedStyle(this.dimLayer).opacity) || 0;
+      } catch (_) {
+        startOpacity = 0;
+      }
+      this._dimAnim.cancel();
+      this._dimAnim = null;
+    }
+    const anim = this.dimLayer.animate(
+      [
+        { opacity: startOpacity, offset: 0 },
+        { opacity: 1, offset: 0.18 },
+        { opacity: 0.92, offset: 0.72 },
+        { opacity: 0, offset: 1 },
+      ],
+      {
+        duration: durationMs,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        fill: 'none',
+      },
+    );
+    this._dimAnim = anim;
+    anim.onfinish = () => {
+      if (this._dimAnim === anim) this._dimAnim = null;
+    };
+  }
+
+  _stopDim() {
+    if (this._dimAnim) {
+      this._dimAnim.cancel();
+      this._dimAnim = null;
+    }
+    if (this.dimLayer) this.dimLayer.style.opacity = '0';
+  }
+
   _removeEntry(entry) {
     entry.el.remove();
     if (entry.mergeTimer) clearTimeout(entry.mergeTimer);
@@ -696,6 +747,8 @@ class YtdmRenderer {
     if (hidden) {
       if (!this.hiddenState) {
         this.hiddenState = true;
+        this._stopDim();
+        if (this.dimLayer) this.dimLayer.style.display = 'none';
         this.layer.style.display = 'none';
         if (this.flareLayer) this.flareLayer.style.display = 'none';
         this.clearEls();
@@ -704,6 +757,7 @@ class YtdmRenderer {
     }
     if (this.hiddenState) {
       this.hiddenState = false;
+      if (this.dimLayer) this.dimLayer.style.display = '';
       this.layer.style.display = '';
       if (this.flareLayer) this.flareLayer.style.display = '';
       this.measure(false);
@@ -745,6 +799,8 @@ class YtdmRenderer {
     this.ro.disconnect();
     this.video.removeEventListener('seeking', this._onSeeking);
     this.clearEls();
+    this._stopDim();
+    if (this.dimLayer) this.dimLayer.remove();
     this.layer.remove();
     if (this.flareLayer) this.flareLayer.remove();
   }

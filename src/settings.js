@@ -13,6 +13,7 @@ const YTDM_DEFAULTS = Object.freeze({
   showMedia: true,     // bình luận có ảnh / GIF đính kèm
   showShadow: true,    // bóng đổ chữ (drop shadow) cho bình luận bay
   showComposer: true,  // ô nhập bình luận trên thanh điều khiển
+  dimOnPost: true,     // làm tối nền video trong lúc chạy hoạt ảnh đăng bình luận
   useTimestamps: true, // bình luận có mốc "1:23" sẽ xuất hiện đúng lúc đó
 });
 

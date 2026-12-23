@@ -1,3 +1,21 @@
+/* ===== Lớp làm tối nền video tạm thời trong hoạt ảnh đăng bình luận ===== */
+.ytdm-dim-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 20; /* ngay trên video, dưới lớp bình luận bay (z-index: 21) & ánh sáng (22) */
+  opacity: 0;
+  will-change: opacity;
+  background: radial-gradient(
+    ellipse at 50% 45%,
+    rgba(0, 0, 0, 0.48) 0%,
+    rgba(0, 0, 0, 0.62) 100%
+  );
+}
+
 /* ===== Lớp bình luận bay ===== */
 .ytdm-layer {
   position: absolute;

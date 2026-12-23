@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const CHECKS = ['enabled', 'showAvatar', 'showName', 'showMedia', 'showShadow', 'showComposer', 'useTimestamps'];
+  const CHECKS = ['enabled', 'showAvatar', 'showName', 'showMedia', 'showShadow', 'showComposer', 'dimOnPost', 'useTimestamps'];
   const RANGE_KEYS = ['density', 'speed', 'fontScale', 'opacity', 'area', 'maxChars'];
   const STATIC_TEXT_IDS = [
     ['lbl-subtitle', 'subtitle'],
@@ -17,6 +17,7 @@
     ['lbl-showMedia', 'showMedia'],
     ['lbl-showShadow', 'showShadow'],
     ['lbl-showComposer', 'showComposer'],
+    ['lbl-dimOnPost', 'dimOnPost'],
     ['lbl-useTimestamps', 'useTimestamps'],
     ['reset', 'reset'],
     ['lbl-tipBefore', 'tipBefore'],

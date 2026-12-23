@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "YouTube Danmaku – Bình luận bay",
-  "version": "1.1",
+  "version": "1.2",
   "description": "Bilibili / NicoNico-style flying comments (danmaku) overlay for YouTube with smart pacing, 3D depth parallax, GIF support, and direct comment posting.",
   "homepage_url": "https://github.com/AleX10019/youtube-danmaku",
   "permissions": ["storage", "alarms"],

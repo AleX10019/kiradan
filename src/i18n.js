@@ -66,7 +66,7 @@ const YTDM_STRINGS = Object.freeze({
     updateUpToDate: 'Up to date (v{ver})',
     updateAvailable: 'New version v{ver} available!',
     updateDownload: 'Download v{ver}',
-    updateHint: 'Unzip over the old folder, then click Reload in chrome://extensions.',
+    updateHint: 'Double-click Update.bat in the extension folder (or unzip over it), then click Reload in chrome://extensions.',
     updateError: 'Could not check GitHub',
   },
   vi: {
@@ -126,7 +126,7 @@ const YTDM_STRINGS = Object.freeze({
     updateUpToDate: 'Đang dùng bản mới nhất (v{ver})',
     updateAvailable: 'Có bản mới v{ver}!',
     updateDownload: 'Tải v{ver}',
-    updateHint: 'Giải nén đè thư mục cũ rồi bấm Reload ở chrome://extensions.',
+    updateHint: 'Nhấp đúp Update.bat trong thư mục tiện ích (hoặc giải nén đè), rồi bấm Reload ở chrome://extensions.',
     updateError: 'Không thể kiểm tra GitHub',
   },
   ja: {
@@ -186,7 +186,7 @@ const YTDM_STRINGS = Object.freeze({
     updateUpToDate: '最新版です (v{ver})',
     updateAvailable: '新しいバージョン v{ver} があります！',
     updateDownload: 'v{ver} をダウンロード',
-    updateHint: '古いフォルダに上書き解凍し、chrome://extensions で再読み込みしてください。',
+    updateHint: 'フォルダ内の Update.bat をダブルクリック（または上書き解凍）し、chrome://extensions で再読み込みしてください。',
     updateError: 'GitHubの確認に失敗しました',
   },
   zh: {
@@ -246,7 +246,7 @@ const YTDM_STRINGS = Object.freeze({
     updateUpToDate: '已是最新版本 (v{ver})',
     updateAvailable: '发现新版本 v{ver}！',
     updateDownload: '下载 v{ver}',
-    updateHint: '解压覆盖旧文件夹，然后在 chrome://extensions 点击重新加载。',
+    updateHint: '双击扩展文件夹内的 Update.bat（或解压覆盖），然后在 chrome://extensions 点击重新加载。',
     updateError: '无法连接 GitHub 检查更新',
   },
   ko: {
@@ -306,7 +306,7 @@ const YTDM_STRINGS = Object.freeze({
     updateUpToDate: '최신 버전입니다 (v{ver})',
     updateAvailable: '새 버전 v{ver} 사용 가능!',
     updateDownload: 'v{ver} 다운로드',
-    updateHint: '기존 폴더에 덮어씌워 압축 해제 후 chrome://extensions에서 새로고침하세요.',
+    updateHint: '확장 폴더의 Update.bat를 더블클릭(또는 덮어씌워 압축 해제) 후 chrome://extensions에서 새로고침하세요.',
     updateError: 'GitHub 확인에 실패했습니다',
   },
 });

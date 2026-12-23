@@ -30,9 +30,8 @@ Chrome / Edge extension (Manifest V3) that turns YouTube video comments into **B
 
 When a new version is released on GitHub, the extension icon shows a **`NEW`** badge (or click **Check updates** in the popup):
 
-1. Click **Download vX.X.X** in the popup to download the latest `.zip`.
-2. Extract and overwrite the old extension folder.
-3. Go to `chrome://extensions` and click the **Reload** icon on **YouTube Danmaku**.
+- **1-Click Updater (Windows – Recommended):** Double-click **`Update.bat`** inside the extension folder → it automatically downloads the latest GitHub Release and updates all files (keeping all your settings), then just click **Reload** in `chrome://extensions`.
+- **Manual (macOS / Linux / Windows):** Click **Download** in the popup, extract over the old folder, and click **Reload** in `chrome://extensions`.
 
 ---
 

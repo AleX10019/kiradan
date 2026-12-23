@@ -150,7 +150,9 @@
       btn.appendChild(buildToggleIcon());
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        chrome.storage.sync.set({ enabled: !settings.enabled });
+        try {
+          chrome.storage.sync.set({ enabled: !settings.enabled });
+        } catch (_) { /* tab cũ sau khi reload extension */ }
       });
       const composer = host.querySelector(':scope > .ytdm-composer');
       if (composer) composer.after(btn);
@@ -178,6 +180,34 @@
     path.setAttribute('stroke-linecap', 'round');
     path.setAttribute('stroke-linejoin', 'round');
     svg.appendChild(path);
+    return svg;
+  }
+
+  function buildVirtualIcon() {
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', '15');
+    svg.setAttribute('height', '15');
+    // Icon bóng ma dễ thương (bình luận ảo — chỉ bay trên video, không đăng thật)
+    const body = document.createElementNS(NS, 'path');
+    body.setAttribute('class', 'ytdm-ghost-body');
+    Object.entries({
+      d: 'M12 3.5c-4.1 0-7 3.1-7 7.3v8.4c0 .6.7.9 1.1.5l2-1.8c.4-.3.9-.3 1.3 0l1.9 1.6c.4.3 1 .3 1.4 0l1.9-1.6c.4-.3.9-.3 1.3 0l2 1.8c.4.4 1.1.1 1.1-.5v-8.4c0-4.2-2.9-7.3-7-7.3z',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': 2,
+      'stroke-linejoin': 'round',
+    }).forEach(([k, v]) => body.setAttribute(k, v));
+    const eyeL = document.createElementNS(NS, 'circle');
+    eyeL.setAttribute('class', 'ytdm-ghost-eye');
+    Object.entries({ cx: 9.5, cy: 10.6, r: 1.15, fill: 'currentColor' })
+      .forEach(([k, v]) => eyeL.setAttribute(k, v));
+    const eyeR = document.createElementNS(NS, 'circle');
+    eyeR.setAttribute('class', 'ytdm-ghost-eye');
+    Object.entries({ cx: 14.5, cy: 10.6, r: 1.15, fill: 'currentColor' })
+      .forEach(([k, v]) => eyeR.setAttribute(k, v));
+    svg.append(body, eyeL, eyeR);
     return svg;
   }
 
@@ -229,6 +259,11 @@
       input.spellcheck = false;
       input.setAttribute('aria-label', t('inputAria'));
 
+      const virtualBtn = document.createElement('button');
+      virtualBtn.type = 'button';
+      virtualBtn.className = 'ytdm-virtual-btn';
+      virtualBtn.appendChild(buildVirtualIcon());
+
       const tsBtn = document.createElement('button');
       tsBtn.type = 'button';
       tsBtn.className = 'ytdm-ts-btn';
@@ -247,7 +282,7 @@
       sep.className = 'ytdm-sep';
       sep.setAttribute('aria-hidden', 'true');
 
-      wrap.append(input, tsBtn, sendBtn, sep);
+      wrap.append(input, virtualBtn, tsBtn, sendBtn, sep);
 
       const insertTimestamp = () => {
         const p = getPlayer();
@@ -296,6 +331,12 @@
         wrap.classList.add('ytdm-sent');
         input.value = '';
         wrap.classList.remove('has-text');
+
+        // Chế độ bình luận ảo: chỉ bay trên video, không đăng xuống phần bình luận YouTube
+        if (settings.virtualComment) {
+          if (vid === currentVid) toast(t('toastVirtualPosted'), 2000);
+          return;
+        }
 
         // 2. Đăng bình luận thật xuống dưới video YouTube
         try {
@@ -348,6 +389,21 @@
         const p = getPlayer();
         if (p) p.classList.remove('ytdm-typing');
       });
+      virtualBtn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      virtualBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const next = !settings.virtualComment;
+        settings.virtualComment = next;
+        try {
+          chrome.storage.sync.set({ virtualComment: next });
+        } catch (_) { /* tab cũ sau khi reload extension */ }
+        const p = getPlayer();
+        if (p) ensureComposer(p);
+        toast(t(next ? 'toastVirtualOn' : 'toastVirtualOff'), 2200);
+      });
       tsBtn.addEventListener('mousedown', (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -371,11 +427,21 @@
     }
 
     const visible = settings.enabled && settings.showComposer && !!currentVid;
+    const isVirtual = !!settings.virtualComment;
     wrap.style.display = visible ? '' : 'none';
+    wrap.classList.toggle('is-virtual', isVirtual);
     const inp = wrap.querySelector('.ytdm-input');
     if (inp) {
-      inp.placeholder = t('inputPlaceholder');
+      inp.placeholder = t(isVirtual ? 'inputPlaceholderVirtual' : 'inputPlaceholder');
       inp.setAttribute('aria-label', t('inputAria'));
+    }
+    const vbtn = wrap.querySelector('.ytdm-virtual-btn');
+    if (vbtn) {
+      const vLabel = t(isVirtual ? 'virtualBtnTitleOn' : 'virtualBtnTitleOff');
+      vbtn.classList.toggle('is-active', isVirtual);
+      vbtn.title = vLabel;
+      vbtn.setAttribute('aria-label', vLabel);
+      vbtn.setAttribute('aria-pressed', String(isVirtual));
     }
     const tbtn = wrap.querySelector('.ytdm-ts-btn');
     if (tbtn) {
@@ -384,7 +450,7 @@
     }
     const sbtn = wrap.querySelector('.ytdm-send');
     if (sbtn) {
-      sbtn.title = t('sendTitle');
+      sbtn.title = t(isVirtual ? 'sendTitleVirtual' : 'sendTitle');
       sbtn.setAttribute('aria-label', t('sendAria'));
     }
     if (!visible) {
@@ -532,7 +598,7 @@
       }
     } catch (e) {
       if (e && e.name === 'AbortError') return;
-      console.warn('[YouTube Danmaku]', e);
+      console.debug('[YouTube Danmaku]', e);
       toast(t('toastLoadError'), 3000);
     } finally {
       if (loadAbort === ac) loadAbort = null;

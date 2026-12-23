@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const CHECKS = ['enabled', 'showAvatar', 'showName', 'showMedia', 'showShadow', 'showComposer', 'dimOnPost', 'useTimestamps'];
+  const CHECKS = ['enabled', 'showAvatar', 'showName', 'showMedia', 'showShadow', 'showComposer', 'virtualComment', 'dimOnPost', 'useTimestamps'];
   const RANGE_KEYS = ['density', 'speed', 'fontScale', 'opacity', 'area', 'maxChars', 'extraFetchLimit'];
   const STATIC_TEXT_IDS = [
     ['lbl-subtitle', 'subtitle'],
@@ -20,6 +20,7 @@
     ['lbl-showMedia', 'showMedia'],
     ['lbl-showShadow', 'showShadow'],
     ['lbl-showComposer', 'showComposer'],
+    ['lbl-virtualComment', 'virtualComment'],
     ['lbl-dimOnPost', 'dimOnPost'],
     ['lbl-useTimestamps', 'useTimestamps'],
     ['reset', 'reset'],

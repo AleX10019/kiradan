@@ -423,16 +423,28 @@ class YtdmCommentStore {
 
   async _call(body, signal, endpoint = '/youtubei/v1/next', useRawContext = false) {
     const url = endpoint + '?prettyPrint=false' + (this.apiKey ? '&key=' + encodeURIComponent(this.apiKey) : '');
-    const headers = await this._headers(true);
-    const res = await fetch(url, {
-      method: 'POST',
-      credentials: 'same-origin',
-      signal,
-      headers,
-      body: JSON.stringify({ context: useRawContext ? this.rawContext : this.context, ...body }),
-    });
-    if (!res.ok) throw new Error('InnerTube HTTP ' + res.status);
-    return res.json();
+    const payload = JSON.stringify({ context: useRawContext ? this.rawContext : this.context, ...body });
+    const maxAttempts = endpoint === '/youtubei/v1/next' ? 3 : 1;
+    let lastStatus = 0;
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const headers = await this._headers(true);
+      const res = await fetch(url, {
+        method: 'POST',
+        credentials: 'same-origin',
+        signal,
+        headers,
+        body: payload,
+      });
+      if (res.ok) return res.json();
+      lastStatus = res.status;
+      if ((res.status >= 500 || res.status === 429) && attempt + 1 < maxAttempts) {
+        await ytdmSleep(600 * (attempt + 1), signal);
+        continue;
+      }
+      throw new Error('InnerTube HTTP ' + res.status);
+    }
+    throw new Error('InnerTube HTTP ' + lastStatus);
   }
 
   async _ensureStarted(signal) {

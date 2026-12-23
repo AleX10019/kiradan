@@ -13,6 +13,7 @@ const YTDM_DEFAULTS = Object.freeze({
   showMedia: true,     // bình luận có ảnh / GIF đính kèm
   showShadow: true,    // bóng đổ chữ (drop shadow) cho bình luận bay
   showComposer: true,  // ô nhập bình luận trên thanh điều khiển
+  virtualComment: false, // bình luận ảo: chỉ bay trên video, không đăng thật xuống YouTube
   dimOnPost: true,     // làm tối nền video trong lúc chạy hoạt ảnh đăng bình luận
   launchAnim: 'curved', // 'curved' (bay cong uốn lượn ngẫu nhiên) | 'float' (bay lơ lửng thẳng)
   useTimestamps: true, // bình luận có mốc "1:23" sẽ xuất hiện đúng lúc đó

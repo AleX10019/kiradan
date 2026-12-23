@@ -107,8 +107,10 @@ class YtdmRenderer {
     this.itemH = this.headH + this.textH;
     this.laneH = this.itemH * YTDM_MAX_SCALE + font * 0.3;
     this.topPad = Math.max(6, H * 0.02);
-    // Chừa khoảng trống cho thanh điều khiển YouTube ở mép dưới (~64px)
-    const usableH = Math.min(H * s.area, Math.max(this.topPad + this.laneH, H - 64));
+    // Khi đặt 100% vùng hiển thị thì phủ sát toàn màn hình; mức thấp hơn chừa khoảng cho thanh điều khiển dưới
+    const usableH = s.area >= 0.99
+      ? Math.max(this.topPad + this.laneH, H - 12)
+      : Math.min(H * s.area, Math.max(this.topPad + this.laneH, H - 56));
     this.laneCount = Math.max(1, Math.floor((usableH - this.topPad) / this.laneH));
     this.gap = font * 1.4;
 
@@ -233,11 +235,14 @@ class YtdmRenderer {
       const dur = this._baseDur() * (1.3 - 0.55 * z) * (0.9 + 0.2 * jitter) * (it.image ? 1.15 : 1);
       const v = (W + w) / dur;
 
+      // Luôn xếp bình luận từ làn trên cùng xuống; khi có nhiều bình luận cùng 1 mốc thời gian (highlight)
+      // các làn trên đang kín nên bình luận mới sẽ tự động đè dần xuống phủ toàn bộ vùng hiển thị.
       let lane = -1;
       let t0 = it.time;
-      for (let delay = 0; delay <= 4 && lane < 0; delay += 0.2) {
+      const maxStart = lanes.length - span;
+      for (let delay = 0; delay <= 4.6 && lane < 0; delay += 0.2) {
         t0 = it.time + delay;
-        for (let i = 0; i + span <= lanes.length; i++) {
+        for (let i = 0; i <= maxStart; i++) {
           let ok = true;
           for (let j = i; j < i + span; j++) {
             if (!this._laneOk(lanes[j], t0, v)) { ok = false; break; }

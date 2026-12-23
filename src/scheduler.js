@@ -96,8 +96,11 @@ class YtdmScheduleBuilder {
     this.N = ytdmTargetCount(duration, opts.density);
     this.slotLen = (this.end - this.start) / this.N;
     this.slotUse = new Uint16Array(this.N);
-    this.maxTimed = Math.ceil(this.N * 0.45);
+    this.tsBuckets = new Map(); // mỗi cửa sổ 3 giây cho phép dồn sóng highlight tối đa 60 bình luận mốc thời gian
+    this.maxPerTsBucket = 60;
+    this.maxTimed = 2000;
     this.timedCount = 0;
+    this.filledSlots = 0;
     this.seenText = new Set();
     this.consumed = 0;
     this.items = [];
@@ -125,7 +128,9 @@ class YtdmScheduleBuilder {
     return [...near, ...ytdmSpreadOrder(far), ...ytdmSpreadOrder(past)];
   }
 
-  /* Thêm các bình luận mới (phần chưa xử lý của mảng `comments`). Trả về số bình luận được xếp. */
+  /* Thêm các bình luận mới (phần chưa xử lý của mảng `comments`).
+   * Bình luận có mốc thời gian được thêm trực tiếp vào đúng khoảnh khắc (cả ở pha chính & pha tải phụ
+   * +2000 bình luận) để tạo sóng highlight phủ khắp video; bình luận thường phủ đều các ô còn trống. */
   add(comments, now = 0) {
     const batch = comments.slice(this.consumed);
     this.consumed = comments.length;
@@ -172,15 +177,27 @@ class YtdmScheduleBuilder {
     timed.sort((a, b) => b.likes - a.likes);
     for (const it of timed) {
       if (this.timedCount >= this.maxTimed) break;
+      const bucket = Math.floor(it.time / 3);
+      const bCount = this.tsBuckets.get(bucket) || 0;
+      if (bCount >= this.maxPerTsBucket) continue;
+
+      // Giữ độ lệch thời gian sát nhau (0–0.55s) khi nhiều bình luận trùng cùng 1 mốc highlight
+      // để chúng xuất hiện gần như đồng thời và tự động đè dần xuống các làn dưới phủ khắp màn hình
+      if (bCount > 0) {
+        const stagger = this.rng() * 0.55;
+        it.time = Math.min(this.duration - 0.8, it.time + stagger);
+      }
+
       const i = this._slotOf(it.time);
-      if (this.slotUse[i] >= 3) continue;
+      this.tsBuckets.set(bucket, bCount + 1);
+      if (this.slotUse[i] === 0) this.filledSlots++;
       this.slotUse[i]++;
       this.timedCount++;
       this.items.push(it);
       added++;
     }
 
-    if (untimed.length) {
+    if (untimed.length && this.filledSlots < this.N) {
       for (let i = untimed.length - 1; i > 0; i--) {
         const j = Math.floor(this.rng() * (i + 1));
         [untimed[i], untimed[j]] = [untimed[j], untimed[i]];
@@ -192,6 +209,7 @@ class YtdmScheduleBuilder {
         const slot = order[k];
         const it = untimed[k];
         this.slotUse[slot] = 1;
+        this.filledSlots++;
         const s0 = this.start + slot * this.slotLen;
         let t = s0 + (0.1 + this.rng() * 0.8) * this.slotLen;
         if (s0 + this.slotLen > soon && t < soon) t = soon + this.rng() * 0.3;
@@ -206,7 +224,7 @@ class YtdmScheduleBuilder {
   }
 
   get full() {
-    return this.items.length >= this.N;
+    return this.filledSlots >= this.N;
   }
 
   schedule() {

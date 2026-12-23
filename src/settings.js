@@ -15,10 +15,11 @@ const YTDM_DEFAULTS = Object.freeze({
   showComposer: true,  // ô nhập bình luận trên thanh điều khiển
   dimOnPost: true,     // làm tối nền video trong lúc chạy hoạt ảnh đăng bình luận
   useTimestamps: true, // bình luận có mốc "1:23" sẽ xuất hiện đúng lúc đó
+  extraFetchLimit: 2000, // tải thêm phụ tối đa N bình luận sau khi đủ mật độ (ưu tiên mốc thời gian)
 });
 
 /* Các thiết lập cần chọn lại danh sách bình luận khi thay đổi. */
-const YTDM_RELOAD_KEYS = ['density', 'maxChars', 'useTimestamps', 'showMedia'];
+const YTDM_RELOAD_KEYS = ['density', 'maxChars', 'useTimestamps', 'showMedia', 'extraFetchLimit'];
 
 function ytdmLoadSettings() {
   return new Promise((resolve) => {

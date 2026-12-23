@@ -6,7 +6,7 @@
  *    và đăng bình luận thật xuống dưới video khi người dùng nhấn Enter trên thanh điều khiển.
  */
 const YTDM_FALLBACK_CLIENT_VERSION = '2.20241211.07.00';
-const YTDM_MAX_PAGES_PER_CALL = 150;
+const YTDM_MAX_PAGES_PER_CALL = 220;
 
 function ytdmSleep(ms, signal) {
   return new Promise((resolve, reject) => {
@@ -471,7 +471,7 @@ class YtdmCommentStore {
   }
 
   /* Tải cho tới khi có ít nhất `target` bình luận (hoặc hết bình luận). */
-  async fetchUntil(target, signal, onProgress) {
+  async fetchUntil(target, signal, onProgress, delayMs = 150) {
     await this._ensureStarted(signal);
     let pages = 0;
     while (!this.exhausted && this.items.length < target && pages < YTDM_MAX_PAGES_PER_CALL) {
@@ -479,7 +479,7 @@ class YtdmCommentStore {
       this._absorbPage(data);
       pages++;
       if (onProgress && onProgress(this.items.length, target) === false) break;
-      if (!this.exhausted && this.items.length < target) await ytdmSleep(150, signal);
+      if (!this.exhausted && this.items.length < target) await ytdmSleep(delayMs, signal);
     }
     return this.items;
   }

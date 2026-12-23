@@ -181,6 +181,28 @@
     return svg;
   }
 
+  function buildTimestampIcon() {
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', '15');
+    svg.setAttribute('height', '15');
+    const circle = document.createElementNS(NS, 'circle');
+    Object.entries({ cx: 12, cy: 12, r: 8.5, fill: 'none', stroke: 'currentColor', 'stroke-width': 2.1 })
+      .forEach(([k, v]) => circle.setAttribute(k, v));
+    const hands = document.createElementNS(NS, 'path');
+    Object.entries({
+      d: 'M12 7.5V12l3 2',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': 2.1,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+    }).forEach(([k, v]) => hands.setAttribute(k, v));
+    svg.append(circle, hands);
+    return svg;
+  }
+
   function ensureComposer(player) {
     const right = player.querySelector('.ytp-right-controls');
     if (!right) return;
@@ -207,6 +229,13 @@
       input.spellcheck = false;
       input.setAttribute('aria-label', t('inputAria'));
 
+      const tsBtn = document.createElement('button');
+      tsBtn.type = 'button';
+      tsBtn.className = 'ytdm-ts-btn';
+      tsBtn.title = t('tsBtnTitle');
+      tsBtn.setAttribute('aria-label', t('tsBtnTitle'));
+      tsBtn.appendChild(buildTimestampIcon());
+
       const sendBtn = document.createElement('button');
       sendBtn.type = 'button';
       sendBtn.className = 'ytdm-send';
@@ -218,7 +247,28 @@
       sep.className = 'ytdm-sep';
       sep.setAttribute('aria-hidden', 'true');
 
-      wrap.append(input, sendBtn, sep);
+      wrap.append(input, tsBtn, sendBtn, sep);
+
+      const insertTimestamp = () => {
+        const p = getPlayer();
+        const video = p && (p.querySelector('video.html5-main-video') || p.querySelector('video'));
+        if (!video) return;
+        const stamp = fmtDuration(Math.max(0, Math.floor(video.currentTime || 0)));
+        const val = input.value;
+        const focused = document.activeElement === input;
+        const start = focused && typeof input.selectionStart === 'number' ? input.selectionStart : val.length;
+        const end = focused && typeof input.selectionEnd === 'number' ? input.selectionEnd : val.length;
+        const before = val.slice(0, start);
+        const after = val.slice(end);
+        const lead = before.length > 0 && !/\s$/.test(before) ? ' ' : '';
+        const trail = after.length === 0 || !/^\s/.test(after) ? ' ' : '';
+        const ins = lead + stamp + trail;
+        input.value = (before + ins + after).slice(0, input.maxLength || 300);
+        const caret = Math.min(input.value.length, before.length + ins.length);
+        input.focus();
+        try { input.setSelectionRange(caret, caret); } catch (_) { /* ignore */ }
+        wrap.classList.toggle('has-text', input.value.trim().length > 0);
+      };
 
       const submit = async () => {
         const text = input.value.replace(/\s+/g, ' ').trim();
@@ -298,6 +348,14 @@
         const p = getPlayer();
         if (p) p.classList.remove('ytdm-typing');
       });
+      tsBtn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      tsBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        insertTimestamp();
+      });
       sendBtn.addEventListener('mousedown', (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -318,6 +376,11 @@
     if (inp) {
       inp.placeholder = t('inputPlaceholder');
       inp.setAttribute('aria-label', t('inputAria'));
+    }
+    const tbtn = wrap.querySelector('.ytdm-ts-btn');
+    if (tbtn) {
+      tbtn.title = t('tsBtnTitle');
+      tbtn.setAttribute('aria-label', t('tsBtnTitle'));
     }
     const sbtn = wrap.querySelector('.ytdm-send');
     if (sbtn) {
@@ -439,6 +502,34 @@
       ].filter(Boolean).join(', ');
       toast(t('toastSelected', { count: schedule.length, dur: fmtDuration(duration) })
         + (extra ? ` (${extra})` : ''), 3500);
+
+      // Giai đoạn 2: Tải thêm phụ âm thầm tối đa `extraFetchLimit` (mặc định 2000) bình luận
+      // sau khi xong giai đoạn mật độ, vừa tải thêm vừa ưu tiên ghép bình luận có mốc thời gian vào lịch.
+      const extraCap = Math.min(2000, Math.max(0, Number(settings.extraFetchLimit) || 0));
+      if (extraCap > 0 && !store.exhausted && !signal.aborted && vid === currentVid) {
+        const extraTarget = want + extraCap;
+        if (store.items.length < extraTarget) {
+          try {
+            await store.fetchUntil(extraTarget, signal, () => {
+              if (signal.aborted || vid !== currentVid || !settings.enabled) return false;
+              if (store.userAvatar || store.userAuthor) saveProfile(store.userAuthor, store.userAvatar);
+              const addedExtra = builder.add(store.items, r.video.currentTime || 0, true);
+              if (addedExtra > 0) {
+                r.setSchedule(builder.schedule(), true);
+              }
+              // Nếu đã tắt đồng bộ mốc thời gian và đủ mật độ thì dừng sớm; còn khi bật thì quét đủ
+              // hạn mức tải phụ (+2000) để gom trọn mọi bình luận mốc thời gian tạo điểm highlight!
+              if (builder.full && !settings.useTimestamps) {
+                return false;
+              }
+              return true;
+            }, 300);
+          } catch (bgErr) {
+            if (bgErr && bgErr.name === 'AbortError') throw bgErr;
+            // Bỏ qua lỗi mạng tạm thời ở pha tải phụ nền (pha chính đã chạy bình thường)
+          }
+        }
+      }
     } catch (e) {
       if (e && e.name === 'AbortError') return;
       console.warn('[YouTube Danmaku]', e);

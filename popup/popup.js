@@ -2,7 +2,7 @@
   'use strict';
 
   const CHECKS = ['enabled', 'showAvatar', 'showName', 'showMedia', 'showShadow', 'showComposer', 'dimOnPost', 'useTimestamps'];
-  const RANGE_KEYS = ['density', 'speed', 'fontScale', 'opacity', 'area', 'maxChars'];
+  const RANGE_KEYS = ['density', 'speed', 'fontScale', 'opacity', 'area', 'maxChars', 'extraFetchLimit'];
   const STATIC_TEXT_IDS = [
     ['lbl-subtitle', 'subtitle'],
     ['lbl-language', 'language'],
@@ -12,6 +12,8 @@
     ['lbl-opacity', 'opacity'],
     ['lbl-area', 'area'],
     ['lbl-maxChars', 'maxChars'],
+    ['lbl-extraFetchLimit', 'extraFetchLimit'],
+    ['extraFetchLimit-hint', 'extraFetchHint'],
     ['lbl-showAvatar', 'showAvatar'],
     ['lbl-showName', 'showName'],
     ['lbl-showMedia', 'showMedia'],
@@ -123,6 +125,7 @@
     if (key === 'fontScale' || key === 'opacity') return `${Math.round(v * 100)}%`;
     if (key === 'area') return t('areaUnit', { n: Math.round(v * 100) });
     if (key === 'maxChars') return t('maxCharsUnit', { n: v });
+    if (key === 'extraFetchLimit') return +v <= 0 ? t('extraFetchOff') : t('extraFetchUnit', { n: v });
     return String(v);
   }
 

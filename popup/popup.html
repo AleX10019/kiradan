@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>YouTube Danmaku</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header>
+    <img src="../icons/icon48.png" alt="" class="logo" />
+    <div class="title">
+      <h1>YouTube Danmaku</h1>
+      <p id="lbl-subtitle"></p>
+    </div>
+    <label class="switch" id="lbl-switch">
+      <input type="checkbox" id="enabled" />
+      <span></span>
+    </label>
+  </header>
+
+  <section class="group lang-row">
+    <label for="lang" id="lbl-language"></label>
+    <select id="lang" aria-label="Language"></select>
+  </section>
+
+  <section class="preview">
+    <div class="pv-item" data-z="0.15" data-delay="0" style="top: 6px">
+      <div class="pv-head"><img src="../icons/icon48.png" alt="" class="pv-avatar" /><span class="pv-name">ゆき</span></div>
+      <div class="pv-text">8888888</div>
+    </div>
+    <div class="pv-item" data-z="1" data-delay="1.2" style="top: 52px">
+      <div class="pv-head"><img src="../icons/icon48.png" alt="" class="pv-avatar" /><span class="pv-name">万バーグ</span></div>
+      <div class="pv-text">ハンバーグいっぱい食べたい</div>
+    </div>
+    <div class="pv-item" data-z="0.55" data-delay="3" style="top: 100px">
+      <div class="pv-head"><img src="../icons/icon48.png" alt="" class="pv-avatar" /><span class="pv-name" id="pvAuthor3"></span></div>
+      <div class="pv-text" id="pvText3"></div>
+    </div>
+  </section>
+
+  <section class="group">
+    <div class="row">
+      <label for="density" id="lbl-density"></label>
+      <output id="density-out"></output>
+    </div>
+    <input type="range" id="density" min="1" max="100" step="1" />
+    <p class="hint" id="density-hint"></p>
+
+    <div class="row">
+      <label for="speed" id="lbl-speed"></label>
+      <output id="speed-out"></output>
+    </div>
+    <input type="range" id="speed" min="0.5" max="2" step="0.1" />
+
+    <div class="row">
+      <label for="fontScale" id="lbl-fontScale"></label>
+      <output id="fontScale-out"></output>
+    </div>
+    <input type="range" id="fontScale" min="0.1" max="1.8" step="0.05" />
+
+    <div class="row">
+      <label for="opacity" id="lbl-opacity"></label>
+      <output id="opacity-out"></output>
+    </div>
+    <input type="range" id="opacity" min="0.2" max="1" step="0.05" />
+
+    <div class="row">
+      <label for="area" id="lbl-area"></label>
+      <output id="area-out"></output>
+    </div>
+    <input type="range" id="area" min="0.25" max="1" step="0.05" />
+
+    <div class="row">
+      <label for="maxChars" id="lbl-maxChars"></label>
+      <output id="maxChars-out"></output>
+    </div>
+    <input type="range" id="maxChars" min="20" max="150" step="5" />
+  </section>
+
+  <section class="group checks">
+    <label><input type="checkbox" id="showAvatar" /> <span id="lbl-showAvatar"></span></label>
+    <label><input type="checkbox" id="showName" /> <span id="lbl-showName"></span></label>
+    <label><input type="checkbox" id="showMedia" /> <span id="lbl-showMedia"></span></label>
+    <label><input type="checkbox" id="showComposer" /> <span id="lbl-showComposer"></span></label>
+    <label><input type="checkbox" id="useTimestamps" /> <span id="lbl-useTimestamps"></span></label>
+  </section>
+
+  <section class="group update-card" id="updateCard">
+    <div class="update-row">
+      <div class="update-meta">
+        <span class="ver-badge" id="verBadge">v1.0.0</span>
+        <span class="update-text" id="updateText"></span>
+      </div>
+      <div class="update-btns">
+        <button id="updateDownloadBtn" type="button" class="btn-update" hidden></button>
+        <button id="updateCheckBtn" type="button"></button>
+      </div>
+    </div>
+    <p class="update-hint" id="updateHint" hidden></p>
+  </section>
+
+  <footer>
+    <button id="reset" type="button"></button>
+    <span class="tip"><span id="lbl-tipBefore"></span><b>弹</b><span id="lbl-tipAfter"></span></span>
+  </footer>
+
+  <script src="../src/settings.js"></script>
+  <script src="../src/i18n.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

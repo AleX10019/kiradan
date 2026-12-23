@@ -1,0 +1,213 @@
+/*
+ * Chọn & xếp lịch bình luận cho toàn bộ thời lượng video — kiểu TĂNG DẦN:
+ * mỗi khi tải xong một trang bình luận, chúng được xếp ngay vào lịch nên
+ * bình luận chạy luôn trong lúc vẫn đang tải tiếp.
+ *
+ *  1. Số bình luận mục tiêu N = thời lượng (phút) × mật độ → chia video thành N ô thời gian.
+ *  2. Bình luận có mốc thời gian ("2:15 đoạn này hay") đặt đúng mốc đó
+ *     (ưu tiên nhiều like, tối đa ~45% N, tối đa 3 bình luận / ô). Bình luận có ≥3 mốc
+ *     (danh sách timeline) bị bỏ qua.
+ *  3. Bình luận còn lại lấp vào ô trống theo thứ tự ưu tiên:
+ *       a) các ô ngay phía trước vị trí đang xem (90 giây tới) → có bình luận chạy ngay;
+ *       b) các ô còn lại theo dãy "rải đều" (van der Corput) → dù tải được bao nhiêu
+ *          bình luận thì chúng cũng phủ đều cả video, không dồn một chỗ;
+ *       c) các ô đã qua (dùng khi người xem tua lùi).
+ *  4. Bình luận đã xếp thì giữ nguyên thời điểm → không bị nhảy khi có thêm trang mới.
+ */
+
+function ytdmHash(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function ytdmRng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/* Nghịch đảo cơ số 2 (van der Corput) — dãy rải đều trên [0, 1). */
+function ytdmVdc(n) {
+  let v = 0;
+  let denom = 1;
+  while (n > 0) {
+    denom *= 2;
+    v += (n & 1) / denom;
+    n >>= 1;
+  }
+  return v;
+}
+
+/* Sắp xếp danh sách sao cho mọi đoạn đầu đều rải đều trên cả danh sách. */
+function ytdmSpreadOrder(list) {
+  const M = list.length;
+  if (M <= 2) return list.slice();
+  const used = new Uint8Array(M);
+  const out = [];
+  for (let k = 0; out.length < M && k < M * 4; k++) {
+    const i = Math.floor(ytdmVdc(k) * M);
+    if (!used[i]) { used[i] = 1; out.push(list[i]); }
+  }
+  for (let i = 0; i < M; i++) if (!used[i]) out.push(list[i]);
+  return out;
+}
+
+const YTDM_TS_RE = /(^|[^\d:])(?:(\d{1,2}):)?(\d{1,2}):([0-5]\d)(?![\d:])/g;
+
+function ytdmExtractTimestamps(text) {
+  const out = [];
+  YTDM_TS_RE.lastIndex = 0;
+  let m;
+  while ((m = YTDM_TS_RE.exec(text))) {
+    const h = m[2] ? +m[2] : 0;
+    const mi = +m[3];
+    const s = +m[4];
+    if (m[2] && mi > 59) continue;
+    out.push(h * 3600 + mi * 60 + s);
+  }
+  return out;
+}
+
+function ytdmCleanText(text, maxChars) {
+  let t = String(text || '').normalize('NFC').replace(/\s+/g, ' ').trim();
+  // Bỏ mã emoji tuỳ chỉnh của YouTube, vd ":face-blue-smiling:" ":_channelEmoji:"
+  t = t.replace(/:(?=[^:\s]*[a-z])[a-z0-9_-]{2,}:/gi, '').replace(/\s+/g, ' ').trim();
+  const chars = Array.from(t);
+  if (chars.length > maxChars) t = chars.slice(0, Math.max(1, maxChars - 1)).join('').trimEnd() + '…';
+  return t;
+}
+
+class YtdmScheduleBuilder {
+  constructor(duration, opts, seedKey) {
+    this.duration = duration;
+    this.opts = { ...opts };
+    this.rng = ytdmRng(ytdmHash(String(seedKey)));
+    this.start = Math.min(2, duration * 0.03);
+    this.end = Math.max(this.start + 1, duration - Math.min(5, duration * 0.04));
+    this.N = ytdmTargetCount(duration, opts.density);
+    this.slotLen = (this.end - this.start) / this.N;
+    this.slotUse = new Uint16Array(this.N);
+    this.maxTimed = Math.ceil(this.N * 0.45);
+    this.timedCount = 0;
+    this.seenText = new Set();
+    this.consumed = 0;
+    this.items = [];
+    this._sorted = null;
+  }
+
+  _slotOf(t) {
+    return Math.max(0, Math.min(this.N - 1, Math.floor((t - this.start) / this.slotLen)));
+  }
+
+  _freeOrder(now) {
+    const soon = now + 0.6;
+    const maxNear = Math.min(6, Math.max(2, Math.round(this.opts.density / 5)));
+    const near = [];
+    const far = [];
+    const past = [];
+    for (let i = 0; i < this.N; i++) {
+      if (this.slotUse[i]) continue;
+      const s0 = this.start + i * this.slotLen;
+      const s1 = s0 + this.slotLen;
+      if (s1 <= soon) past.push(i);
+      else if (near.length < maxNear) near.push(i);
+      else far.push(i);
+    }
+    return [...near, ...ytdmSpreadOrder(far), ...ytdmSpreadOrder(past)];
+  }
+
+  /* Thêm các bình luận mới (phần chưa xử lý của mảng `comments`). Trả về số bình luận được xếp. */
+  add(comments, now = 0) {
+    const batch = comments.slice(this.consumed);
+    this.consumed = comments.length;
+    if (!batch.length) return 0;
+    const o = this.opts;
+    const timed = [];
+    const untimed = [];
+
+    for (const c of batch) {
+      const text = ytdmCleanText(c.text, o.maxChars);
+      const image = o.showMedia && c.image ? c.image : null;
+      if (!text && !image) continue;
+      const key = (text || '').toLowerCase() + '|' + (image ? image.url : '');
+      if (this.seenText.has(key)) continue;
+      this.seenText.add(key);
+
+      let ts = (c.timestamps && c.timestamps.length) ? c.timestamps : ytdmExtractTimestamps(c.text || '');
+      ts = ts.filter((t) => t >= 0 && t < this.duration - 1);
+      if (o.useTimestamps && ts.length >= 3) continue; // danh sách timeline → bỏ
+
+      const item = {
+        id: c.id,
+        text,
+        image,
+        author: c.author,
+        avatar: c.avatar,
+        isCreator: !!c.isCreator,
+        likes: c.likes || 0,
+        time: 0,
+      };
+      if (o.useTimestamps && ts.length >= 1) {
+        item.time = Math.max(0.3, ts[0] + 0.4);
+        item.timed = true;
+        timed.push(item);
+      } else {
+        untimed.push(item);
+      }
+    }
+
+    let added = 0;
+    timed.sort((a, b) => b.likes - a.likes);
+    for (const it of timed) {
+      if (this.timedCount >= this.maxTimed) break;
+      const i = this._slotOf(it.time);
+      if (this.slotUse[i] >= 3) continue;
+      this.slotUse[i]++;
+      this.timedCount++;
+      this.items.push(it);
+      added++;
+    }
+
+    if (untimed.length) {
+      for (let i = untimed.length - 1; i > 0; i--) {
+        const j = Math.floor(this.rng() * (i + 1));
+        [untimed[i], untimed[j]] = [untimed[j], untimed[i]];
+      }
+      const order = this._freeOrder(now);
+      const soon = now + 0.6;
+      const n = Math.min(order.length, untimed.length);
+      for (let k = 0; k < n; k++) {
+        const slot = order[k];
+        const it = untimed[k];
+        this.slotUse[slot] = 1;
+        const s0 = this.start + slot * this.slotLen;
+        let t = s0 + (0.1 + this.rng() * 0.8) * this.slotLen;
+        if (s0 + this.slotLen > soon && t < soon) t = soon + this.rng() * 0.3;
+        it.time = t;
+        this.items.push(it);
+        added++;
+      }
+    }
+
+    if (added) this._sorted = null;
+    return added;
+  }
+
+  get full() {
+    return this.items.length >= this.N;
+  }
+
+  schedule() {
+    if (!this._sorted) this._sorted = this.items.slice().sort((a, b) => a.time - b.time);
+    return this._sorted;
+  }
+}

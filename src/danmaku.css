@@ -1,0 +1,394 @@
+/* ===== Lớp bình luận bay ===== */
+.ytdm-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 21; /* trên video, dưới phụ đề & thanh điều khiển */
+  contain: layout style paint;
+  --ytdm-font: 28px;
+  --ytdm-name: 17px;
+  --ytdm-avatar: 26px;
+  --ytdm-media: 120px;
+  --ytdm-opacity: 1;
+}
+
+.ytdm-item {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  white-space: nowrap;
+  will-change: transform;
+  transform-origin: 0 0;
+  transform: translate3d(-9999px, 0, 0);
+  user-select: none;
+  color: #fff;
+  /* độ đậm người dùng chọn × độ sâu (bình luận ở xa mờ hơn) */
+  opacity: calc(var(--ytdm-opacity) * var(--ytdm-depth, 1));
+  font-family: "Roboto", "Segoe UI", "Noto Sans", "Noto Sans JP", "Hiragino Kaku Gothic ProN",
+    "Hiragino Sans", "Yu Gothic UI", "Meiryo", Arial, sans-serif;
+  text-shadow:
+    0 0 1px rgba(0, 0, 0, 0.95),
+    0 0 3px rgba(0, 0, 0, 0.75),
+    1px 1px 2px rgba(0, 0, 0, 0.9);
+}
+
+/* Dòng trên: avatar tròn + tên (đậm, nhỏ) */
+.ytdm-head {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--ytdm-font) * 0.3);
+  margin-bottom: calc(var(--ytdm-font) * 0.12);
+  padding-left: calc(var(--ytdm-font) * 0.04);
+}
+.ytdm-avatar {
+  width: var(--ytdm-avatar);
+  height: var(--ytdm-avatar);
+  flex: none;
+  border-radius: 50%;
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.18);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+}
+.ytdm-name {
+  font-size: var(--ytdm-name);
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+/* Dòng dưới: nội dung bình luận (lớn) */
+.ytdm-text {
+  font-size: var(--ytdm-font);
+  font-weight: 500;
+  line-height: 1.22;
+  letter-spacing: 0.01em;
+}
+
+/* Ảnh / GIF đính kèm trong bình luận */
+.ytdm-media {
+  display: block;
+  margin-top: calc(var(--ytdm-font) * 0.18);
+  border-radius: 10px;
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow:
+    0 4px 16px rgba(0, 0, 0, 0.45),
+    0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+
+/* Bình luận của chủ kênh: tên nằm trong viên nhộng sáng */
+.ytdm-creator .ytdm-name {
+  color: #0f0f0f;
+  text-shadow: none;
+  background: rgba(255, 255, 255, 0.92);
+  padding: 0 0.5em;
+  border-radius: 999px;
+}
+
+/* ===== Bình luận do bạn vừa nhập: giao diện giống hệt bình luận phía trên,
+ *       bay lên kèm hào quang sáng cộng (blend Add) rồi tắt dần hoà nhập ===== */
+.ytdm-mine {
+  opacity: var(--ytdm-opacity);
+}
+.ytdm-fly {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  transform-origin: 50% 50%;
+  will-change: transform, opacity, filter;
+}
+.ytdm-fly.ytdm-mine-launch .ytdm-text {
+  animation: ytdm-launch-glow 1.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.ytdm-fly.ytdm-mine-launch .ytdm-head {
+  animation: ytdm-head-glow 1.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes ytdm-launch-glow {
+  0% {
+    color: #fff;
+    text-shadow:
+      0 0 18px rgba(255, 255, 255, 0.98),
+      0 0 34px rgba(130, 210, 255, 0.9),
+      0 0 6px rgba(255, 255, 255, 0.95),
+      1px 1px 2px rgba(0, 0, 0, 0.9);
+  }
+  38% {
+    color: #fff;
+    text-shadow:
+      0 0 12px rgba(255, 255, 255, 0.85),
+      0 0 24px rgba(130, 210, 255, 0.65),
+      0 0 3px rgba(0, 0, 0, 0.8),
+      1px 1px 2px rgba(0, 0, 0, 0.9);
+  }
+  100% {
+    color: #fff;
+    text-shadow:
+      0 0 1px rgba(0, 0, 0, 0.95),
+      0 0 3px rgba(0, 0, 0, 0.75),
+      1px 1px 2px rgba(0, 0, 0, 0.9);
+  }
+}
+@keyframes ytdm-head-glow {
+  0% { filter: drop-shadow(0 0 10px rgba(160, 220, 255, 0.95)) brightness(1.25); }
+  45% { filter: drop-shadow(0 0 6px rgba(160, 220, 255, 0.55)) brightness(1.1); }
+  100% { filter: none; }
+}
+
+/* Lớp ánh sáng cộng (Blend Add: plus-lighter) đồng bộ trực tiếp lên video & bình luận */
+.ytdm-flare-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 22;
+  mix-blend-mode: plus-lighter;
+}
+.ytdm-flare-wrap {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform;
+  pointer-events: none;
+}
+.ytdm-flare-fly {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 50%;
+  will-change: transform;
+}
+/* Hào quang mềm xung quanh bình luận (blend Add lên nền video) */
+.ytdm-flare-bloom {
+  position: absolute;
+  inset: -42% -22%;
+  border-radius: 999px;
+  background: radial-gradient(
+    ellipse at 50% 55%,
+    rgba(190, 232, 255, 0.72) 0%,
+    rgba(95, 185, 255, 0.36) 38%,
+    rgba(60, 145, 255, 0.1) 66%,
+    transparent 100%
+  );
+  filter: blur(14px);
+  animation: ytdm-bloom-fade 1.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+/* Lõi sáng trắng dịu ngay sau chữ giúp cực dễ nhận ra khi vừa bay lên */
+.ytdm-flare-core {
+  position: absolute;
+  inset: -6% -8%;
+  border-radius: 999px;
+  background: radial-gradient(
+    ellipse at 50% 58%,
+    rgba(255, 255, 255, 0.62) 0%,
+    rgba(180, 226, 255, 0.28) 52%,
+    transparent 100%
+  );
+  filter: blur(7px);
+  animation: ytdm-core-fade 1.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+/* Vệt sáng ngang kiểu anamorphic flare lướt qua rồi tan biến khi bình luận đáp vào làn */
+.ytdm-flare-streak {
+  position: absolute;
+  left: -25%;
+  right: -25%;
+  top: 48%;
+  height: 28%;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(165, 222, 255, 0.45) 28%,
+    rgba(255, 255, 255, 0.92) 50%,
+    rgba(165, 222, 255, 0.45) 72%,
+    transparent 100%
+  );
+  filter: blur(5px);
+  animation: ytdm-streak-sweep 1.05s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
+}
+@keyframes ytdm-bloom-fade {
+  0% { opacity: 0; transform: scale(0.65); }
+  18% { opacity: 1; transform: scale(1.08); }
+  45% { opacity: 0.82; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.92); }
+}
+@keyframes ytdm-core-fade {
+  0% { opacity: 0; transform: scale(0.7); }
+  20% { opacity: 0.95; transform: scale(1.04); }
+  50% { opacity: 0.55; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.96); }
+}
+@keyframes ytdm-streak-sweep {
+  0% { opacity: 0; transform: translateX(-35%) scaleX(0.35); }
+  30% { opacity: 0.95; transform: translateX(0%) scaleX(1.1); }
+  100% { opacity: 0; transform: translateX(35%) scaleX(0.6); }
+}
+
+/* ===== Ô nhập bình luận nằm trực tiếp trong pill .ytp-right-controls gốc của YouTube ===== */
+.ytdm-composer.ytp-button.ytp-chapter-title {
+  position: relative !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px;
+  width: 190px !important;
+  max-width: 260px !important;
+  min-width: 110px !important;
+  height: 100% !important;
+  margin: 0 !important;
+  padding: 0 4px 0 14px !important;
+  box-sizing: border-box !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  vertical-align: top !important;
+  text-align: left !important;
+  line-height: normal !important;
+  cursor: text !important;
+  pointer-events: auto !important;
+  overflow: visible !important;
+  transition: width 0.15s cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+/* Đường kẻ mảnh ngăn cách giữa ô nhập bình luận và cụm nút điều khiển bên phải */
+.ytdm-sep {
+  flex: none;
+  width: 1px;
+  height: 44%;
+  margin-left: 4px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.24);
+  pointer-events: none;
+}
+/* Bản YouTube cũ (không có pill Delhi Modern và không dùng Liquid Glass): tự có nền nhẹ */
+.html5-video-player:not(.ytp-delhi-modern):not(.yt-lg-active) .ytdm-composer.ytp-button.ytp-chapter-title {
+  height: 32px !important;
+  margin: 8px 6px 8px 0 !important;
+  padding-right: 8px !important;
+  border-radius: 999px !important;
+  background: rgba(255, 255, 255, 0.14) !important;
+}
+.html5-video-player:not(.ytp-delhi-modern):not(.yt-lg-active) .ytdm-sep {
+  display: none;
+}
+.ytdm-composer.ytp-button.ytp-chapter-title.is-focused {
+  width: 245px !important;
+}
+.ytdm-composer.ytp-button.ytp-chapter-title.ytdm-sent {
+  animation: ytdm-composer-pop 0.34s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+@keyframes ytdm-composer-pop {
+  0% { transform: scale(1); }
+  35% { transform: scale(0.96, 0.94); }
+  100% { transform: scale(1); }
+}
+
+.ytdm-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  cursor: text;
+  font: 500 13px/1 "Roboto", "Segoe UI", "Noto Sans", Arial, sans-serif;
+  caret-color: currentColor;
+}
+.ytdm-input::placeholder {
+  color: currentColor;
+  opacity: 0.68;
+}
+
+.ytdm-send {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.22);
+  opacity: 0;
+  transform: scale(0.45);
+  pointer-events: none;
+  transition:
+    transform 0.3s cubic-bezier(0.22, 1.5, 0.36, 1),
+    opacity 0.18s ease,
+    background 0.15s ease;
+}
+.ytdm-composer.has-text .ytdm-send {
+  opacity: 1;
+  transform: scale(1);
+  pointer-events: auto;
+}
+.ytdm-send:hover { background: rgba(255, 255, 255, 0.36); }
+.ytdm-send:active { transform: scale(0.86); }
+
+/* Giữ thanh điều khiển YouTube (và canvas Liquid Glass) không bị ẩn khi người dùng đang gõ */
+.html5-video-player.ytdm-typing .ytp-chrome-bottom,
+.html5-video-player.ytdm-typing .yt-lg-canvas {
+  opacity: 1 !important;
+  pointer-events: auto !important;
+}
+.html5-video-player.ytdm-typing .yt-lg-canvas {
+  pointer-events: none !important;
+}
+
+/* Ẩn ô nhập ở chế độ miniplayer, khi chạy quảng cáo hoặc cửa sổ quá hẹp */
+.ytp-miniplayer-mode .ytdm-composer,
+.ad-showing .ytdm-composer {
+  display: none !important;
+}
+@media (max-width: 680px) {
+  .ytdm-composer.ytp-button.ytp-chapter-title { width: 130px !important; }
+  .ytdm-composer.ytp-button.ytp-chapter-title.is-focused { width: 170px !important; }
+}
+@media (max-width: 540px) {
+  .ytdm-composer { display: none !important; }
+}
+
+/* ===== Nút bật/tắt ===== */
+.ytdm-toggle.ytp-button {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  vertical-align: top;
+}
+.ytdm-toggle svg { width: 100%; height: 100%; pointer-events: none; }
+.ytdm-toggle .ytdm-slash { display: none; }
+.ytdm-toggle.ytdm-off .ytdm-slash { display: inline; }
+.ytdm-toggle.ytdm-off .ytdm-glyph { opacity: 0.55; }
+
+/* ===== Thông báo nhỏ ===== */
+.ytdm-toast {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 61;
+  max-width: 70%;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(15, 15, 15, 0.82);
+  color: #fff;
+  font: 500 13px/1.4 Roboto, "Segoe UI", Arial, sans-serif;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity 0.25s, transform 0.25s;
+}
+.ytdm-toast.show { opacity: 1; transform: none; }

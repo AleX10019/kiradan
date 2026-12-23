@@ -290,8 +290,9 @@ class YtdmRenderer {
     const v = (this.W + w) / (this._baseDur() * 1.02);
     const chars = Array.from(it.text || '');
     const stepS = Math.min(0.042, Math.max(0.014, 0.34 / Math.max(1, chars.length)));
+    const isCurved = this.settings.launchAnim !== 'float';
     // Thời gian từng chữ cái bay lơ lửng tới vị trí chỉ định + thời gian tăng tốc mượt theo dòng chạy
-    const arriveDur = 0.62 + Math.min(0.45, Math.max(0, chars.length - 1) * stepS);
+    const arriveDur = (isCurved ? 0.92 : 0.62) + Math.min(0.45, Math.max(0, chars.length - 1) * stepS);
     const rampDur = 0.72;
     const inset = Math.min(w + this.W * 0.08, this.W * 0.48);
     const xStart = Math.max(24, this.W - inset);
@@ -524,7 +525,66 @@ class YtdmRenderer {
     return el;
   }
 
-  /* Hiệu ứng từng ký tự phát sáng bay lơ lửng (n / i / c / e) từ thanh nhập tới vị trí chỉ định,
+  /* Dựng quỹ đạo đường cong Bézier bậc 3 uốn lượn ngẫu nhiên (chữ S / vòng cung) cho 1 ký tự. */
+  _curvedCharFrames(dx, dy, i, restShadow) {
+    const spanW = Math.max(50, Math.min(160, (this.W || 960) * 0.135));
+    // Xen kẽ nhẹ trái/phải để các chữ cái xoè đều cả 2 bên như dải lụa bay lên
+    const side1 = (i % 2 === 0 ? 1 : -1) * (Math.random() < 0.78 ? 1 : -1);
+    const isSCurve = Math.random() < 0.72;
+    const side2 = isSCurve ? -side1 : side1;
+    const amp1 = spanW * (0.45 + Math.random() * 0.78);
+    const amp2 = spanW * (0.32 + Math.random() * 0.66);
+
+    const p0x = dx;
+    const p0y = dy;
+    const p1x = dx * 0.78 + side1 * amp1;
+    const p1y = dy * (0.62 + Math.random() * 0.16);
+    const p2x = dx * 0.24 + side2 * amp2;
+    const p2y = dy * (0.18 + Math.random() * 0.16) - (14 + Math.random() * 24);
+
+    const STEPS = 16;
+    const frames = [];
+    for (let s = 0; s <= STEPS; s++) {
+      const p = s / STEPS;
+      // Làm chậm dần mượt dọc đường cong (cất cánh nhanh, đáp vào vị trí êm như không trọng lượng)
+      const u = 1 - Math.pow(1 - p, 2.25);
+      const m = 1 - u;
+      const x = (m * m * m) * p0x + (3 * m * m * u) * p1x + (3 * m * u * u) * p2x;
+      const y = (m * m * m) * p0y + (3 * m * m * u) * p1y + (3 * m * u * u) * p2y;
+
+      // Tiếp tuyến X của đường cong để chữ nghiêng nhẹ theo hướng uốn rồi thẳng lại khi đáp
+      const vx = 3 * m * m * (p1x - p0x) + 6 * m * u * (p2x - p1x) + 3 * u * u * (-p2x);
+      const rot = p >= 0.96 ? 0 : Math.max(-18, Math.min(18, vx * 0.042)) * (1 - u);
+
+      const scale = p < 0.35
+        ? 0.48 + 0.66 * (p / 0.35)
+        : 1.14 - 0.14 * Math.pow((p - 0.35) / 0.65, 1.35);
+      const opacity = p < 0.13 ? (p / 0.13) : 1;
+      const blur = p < 0.24 ? (1 - p / 0.24) * 2.8 : 0;
+
+      let shadow;
+      if (p >= 0.99) {
+        shadow = restShadow;
+      } else if (p > 0.76) {
+        const k = 1 - (p - 0.76) / 0.24;
+        shadow = `0 0 ${(14 * k).toFixed(1)}px rgba(255, 255, 255, ${(0.88 * k).toFixed(2)}), 0 0 ${(24 * k).toFixed(1)}px rgba(130, 210, 255, ${(0.68 * k).toFixed(2)})`;
+      } else {
+        shadow = '0 0 18px rgba(255, 255, 255, 0.98), 0 0 34px rgba(125, 210, 255, 0.92)';
+      }
+
+      frames.push({
+        transform: `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scale(${scale.toFixed(3)}) rotate(${rot.toFixed(1)}deg)`,
+        opacity: Number(opacity.toFixed(3)),
+        filter: blur > 0.05 ? `blur(${blur.toFixed(2)}px)` : 'blur(0px)',
+        textShadow: shadow,
+        offset: p,
+      });
+    }
+    return frames;
+  }
+
+  /* Hiệu ứng từng ký tự phát sáng bay lên từ thanh nhập tới vị trí chỉ định (2 chế độ:
+   * 'curved' = đường cong Bézier uốn lượn ngẫu nhiên; 'float' = bay lơ lửng thẳng cổ điển),
    * hết phát sáng rồi hoà nhập và trôi dần theo các bình luận khác. */
   _playIntro(entry, rec, x) {
     const fromRect = rec.intro;
@@ -535,8 +595,9 @@ class YtdmRenderer {
     const chars = Array.from(fly.querySelectorAll('.ytdm-char'));
     const head = fly.querySelector('.ytdm-head');
     const stepMs = Math.round((rec.stepS || 0.036) * 1000);
-    const charDur = 900;
-    const totalMs = Math.max(0, chars.length - 1) * stepMs + charDur;
+    const isCurved = this.settings.launchAnim !== 'float';
+    const baseCharDur = isCurved ? 1080 : 900;
+    let totalMs = Math.max(0, chars.length - 1) * stepMs + baseCharDur;
     const noShadow = this.settings.showShadow === false;
     const restShadow = noShadow
       ? 'none'
@@ -552,7 +613,24 @@ class YtdmRenderer {
         const srcX = originBaseX + Math.min(i * 8.5, maxOriginSpan);
         const dx = srcX - (cr.left + cr.width * 0.5);
         const dy = originY - (cr.top + cr.height * 0.5);
-        // Tạo độ lơ lửng tự nhiên nhẹ cho từng chữ cái
+
+        if (isCurved) {
+          const charDur = Math.round(1040 + Math.random() * 200);
+          const charDelay = Math.round(i * stepMs + Math.random() * 85);
+          if (charDelay + charDur > totalMs) totalMs = charDelay + charDur;
+          sp.animate(
+            this._curvedCharFrames(dx, dy, i, restShadow),
+            {
+              duration: charDur,
+              delay: charDelay,
+              easing: 'linear',
+              fill: 'backwards',
+            },
+          );
+          return;
+        }
+
+        // Kiểu cổ điển ('float'): bay thẳng lơ lửng mượt
         const lift = 12 + (i % 3) * 5;
         const sway = ((i % 2 === 0 ? -1 : 1) * (6 + (i % 4) * 2));
         const tilt = (i % 2 === 0 ? -1 : 1) * 5;
@@ -596,7 +674,7 @@ class YtdmRenderer {
             },
           ],
           {
-            duration: charDur,
+            duration: baseCharDur,
             delay: i * stepMs,
             easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
             fill: 'backwards',

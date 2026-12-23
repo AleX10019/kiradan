@@ -14,6 +14,7 @@
     ['lbl-maxChars', 'maxChars'],
     ['lbl-extraFetchLimit', 'extraFetchLimit'],
     ['extraFetchLimit-hint', 'extraFetchHint'],
+    ['lbl-launchAnim', 'launchAnim'],
     ['lbl-showAvatar', 'showAvatar'],
     ['lbl-showName', 'showName'],
     ['lbl-showMedia', 'showMedia'],
@@ -30,6 +31,7 @@
   const $ = (id) => document.getElementById(id);
 
   let currentLang = 'auto';
+  let currentLaunchAnim = 'curved';
   let updateState = null; // null | { checking: true } | response from background
   const t = (key, vars) => ytdmT(currentLang, key, vars);
   const currentVer = (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getManifest)
@@ -106,6 +108,23 @@
     sel.value = currentLang;
   }
 
+  function renderLaunchAnimSelect() {
+    const sel = $('launchAnim');
+    if (!sel) return;
+    sel.textContent = '';
+    const opts = [
+      { value: 'curved', label: t('launchAnimCurved') },
+      { value: 'float', label: t('launchAnimFloat') },
+    ];
+    for (const item of opts) {
+      const opt = document.createElement('option');
+      opt.value = item.value;
+      opt.textContent = item.label;
+      sel.appendChild(opt);
+    }
+    sel.value = currentLaunchAnim;
+  }
+
   function applyLanguage() {
     document.documentElement.lang = ytdmResolveLang(currentLang);
     for (const [elId, key] of STATIC_TEXT_IDS) {
@@ -114,7 +133,10 @@
     }
     $('lbl-switch').title = t('toggleTitle');
     $('lang').setAttribute('aria-label', t('language'));
+    const la = $('launchAnim');
+    if (la) la.setAttribute('aria-label', t('launchAnim'));
     renderLangSelect();
+    renderLaunchAnimSelect();
     updateLabels();
     renderUpdateUI();
   }
@@ -162,6 +184,7 @@
 
   function fill(s) {
     currentLang = s.lang || 'auto';
+    currentLaunchAnim = s.launchAnim === 'float' ? 'float' : 'curved';
     for (const k of RANGE_KEYS) $(k).value = s[k];
     for (const k of CHECKS) $(k).checked = !!s[k];
     applyLanguage();
@@ -178,6 +201,11 @@
       currentLang = $('lang').value;
       applyLanguage();
       save('lang', currentLang);
+    });
+
+    $('launchAnim').addEventListener('change', () => {
+      currentLaunchAnim = $('launchAnim').value === 'float' ? 'float' : 'curved';
+      save('launchAnim', currentLaunchAnim);
     });
 
     for (const k of RANGE_KEYS) {

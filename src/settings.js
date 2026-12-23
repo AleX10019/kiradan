@@ -14,6 +14,7 @@ const YTDM_DEFAULTS = Object.freeze({
   showShadow: true,    // bóng đổ chữ (drop shadow) cho bình luận bay
   showComposer: true,  // ô nhập bình luận trên thanh điều khiển
   dimOnPost: true,     // làm tối nền video trong lúc chạy hoạt ảnh đăng bình luận
+  launchAnim: 'curved', // 'curved' (bay cong uốn lượn ngẫu nhiên) | 'float' (bay lơ lửng thẳng)
   useTimestamps: true, // bình luận có mốc "1:23" sẽ xuất hiện đúng lúc đó
   extraFetchLimit: 2000, // tải thêm phụ tối đa N bình luận sau khi đủ mật độ (ưu tiên mốc thời gian)
 });

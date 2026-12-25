@@ -1905,6 +1905,7 @@
     }, 140);
   }
 
+  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'sync') return;
     const prev = { ...settings };
@@ -1948,6 +1949,7 @@
       rebuildScheduleInPlace();
     }
   });
+  }
 
   (async () => {
     loadCachedProfile();

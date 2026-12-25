@@ -158,6 +158,9 @@ class YtdmRenderer {
     };
     video.addEventListener('seeking', this._onSeeking);
 
+    this._tick = this._tick.bind(this);
+    this.raf = 0;
+
     // Event-driven wake: cho phép vòng lặp rAF ngủ hoàn toàn (0% CPU) khi tạm dừng / tắt / tab ẩn / quảng cáo
     this._onWake = () => {
       if (!document.hidden) this._wakeLoop();
@@ -183,8 +186,6 @@ class YtdmRenderer {
     this.ro.observe(player);
 
     this.applySettings(settings);
-    this._tick = this._tick.bind(this);
-    this.raf = 0;
     this._wakeLoop();
   }
 

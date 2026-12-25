@@ -661,7 +661,7 @@
     $('updateCheckBtn').addEventListener('click', () => requestUpdateCheck(true));
     $('updateDownloadBtn').addEventListener('click', () => {
       const url = (updateState && (updateState.downloadUrl || updateState.releaseUrl))
-        || 'https://github.com/AleX10019/youtube-danmaku/releases';
+        || 'https://github.com/AleX10019/kiradan/releases';
       chrome.tabs.create({ url });
     });
 

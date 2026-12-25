@@ -49,7 +49,7 @@ Chrome / Brave / Edge extension (Manifest V3) that turns YouTube comments into *
 
 ## Installation / Cài đặt
 
-1. Download the latest `.zip` from [**Releases**](https://github.com/AleX10019/youtube-danmaku/releases) and extract it to a folder.
+1. Download the latest `.zip` from [**Releases**](https://github.com/AleX10019/kiradan/releases) and extract it to a folder.
 2. Open `chrome://extensions` (or `brave://extensions` / `edge://extensions`).
 3. Turn on **Developer mode** (Chế độ nhà phát triển).
 4. Click **Load unpacked** (Tải tiện ích đã giải nén) and select the extracted folder.

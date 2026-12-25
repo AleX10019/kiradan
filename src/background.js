@@ -1,11 +1,11 @@
 /*
  * Service Worker: tự động kiểm tra bản phát hành mới trên GitHub Releases
- * cho repo AleX10019/youtube-danmaku và gắn badge "NEW" khi có bản mới.
+ * cho repo AleX10019/kiradan và gắn badge "NEW" khi có bản mới.
  */
 (() => {
   'use strict';
 
-  const GITHUB_REPO = 'AleX10019/youtube-danmaku';
+  const GITHUB_REPO = 'AleX10019/kiradan';
   const RELEASE_API = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
   const RELEASES_PAGE = `https://github.com/${GITHUB_REPO}/releases`;
   const CACHE_KEY = 'ytdmUpdateCache';

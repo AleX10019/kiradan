@@ -154,15 +154,46 @@ class YtdmRenderer {
       this._lastVideoTime = targetT;
       this._heatmapPrevRatio = -1;
       this._mergeDeferred();
+      this._wakeLoop();
     };
     video.addEventListener('seeking', this._onSeeking);
 
-    this.ro = new ResizeObserver(() => this.measure(false));
+    // Event-driven wake: cho phép vòng lặp rAF ngủ hoàn toàn (0% CPU) khi tạm dừng / tắt / tab ẩn / quảng cáo
+    this._onWake = () => {
+      if (!document.hidden) this._wakeLoop();
+    };
+    this._onLayerPointerDown = () => {
+      this._wakeLoop();
+    };
+    this._wakeVideoEvts = ['play', 'playing', 'pause', 'seeked', 'ratechange', 'timeupdate'];
+    for (const ev of this._wakeVideoEvts) {
+      video.addEventListener(ev, this._onWake, { passive: true });
+    }
+    document.addEventListener('visibilitychange', this._onWake, { passive: true });
+    this.layer.addEventListener('pointerdown', this._onLayerPointerDown, { capture: true, passive: true });
+    this._adObserver = new MutationObserver(() => {
+      if (!document.hidden) this._wakeLoop();
+    });
+    this._adObserver.observe(player, { attributes: true, attributeFilter: ['class'] });
+
+    this.ro = new ResizeObserver(() => {
+      this.measure(false);
+      this._wakeLoop();
+    });
     this.ro.observe(player);
 
     this.applySettings(settings);
     this._tick = this._tick.bind(this);
-    this.raf = requestAnimationFrame(this._tick);
+    this.raf = 0;
+    this._wakeLoop();
+  }
+
+  _wakeLoop() {
+    if (this._destroyed) return;
+    if (!this.raf) {
+      this._lastTickTs = 0;
+      this.raf = requestAnimationFrame(this._tick);
+    }
   }
 
   applySettings(s, deferRelayout = false) {
@@ -208,6 +239,7 @@ class YtdmRenderer {
       .some((k) => prev[k] !== s[k]);
     if (changed) this.clearEls();
     this.measure(changed || !this.layout.length, deferRelayout);
+    this._wakeLoop();
   }
 
   measure(force, skipRelayout = false) {
@@ -276,6 +308,7 @@ class YtdmRenderer {
       // Nếu đợt tải nền mới chỉ chứa bình luận ở quá khứ (không thêm mục nào phía trước) → bỏ qua relayout O(N)!
       if (accepted.length === prevLen && this.layout.length > 0) {
         this._updateHeatmap();
+        this._wakeLoop();
         return;
       }
     } else {
@@ -284,6 +317,7 @@ class YtdmRenderer {
     }
     this.relayout();
     this._updateHeatmap();
+    this._wakeLoop();
   }
 
   _fmtHeatmapTime(sec) {
@@ -391,6 +425,8 @@ class YtdmRenderer {
     this._onHeatmapEnter = () => {
       this._syncHeatmapBounds();
       wrap.classList.add('is-hovering');
+      this._lastHeatmapDotRatio = -1;
+      this._updateHeatmapDot(this.video ? (this.video.currentTime || 0) : 0);
       if (this._heatmapPendingSweep && wrap.classList.contains('is-ready')) {
         this._playHeatmapSweep();
       }
@@ -771,7 +807,14 @@ class YtdmRenderer {
     }
     this._heatmapPrevRatio = ratio;
 
-    if (Math.abs(ratio - (this._lastHeatmapDotRatio ?? -1)) < 0.0004) return;
+    // Không tốn Layout + Paint cập nhật vị trí chấm trắng khi sóng nhiệt đang ẩn hoàn toàn!
+    const isHeatmapVisible = isPinnedHm || shouldPeek || this._heatmapWrap.classList.contains('is-hovering');
+    if (!isHeatmapVisible) {
+      this._lastHeatmapDotRatio = -1;
+      return;
+    }
+
+    if (Math.abs(ratio - (this._lastHeatmapDotRatio ?? -1)) < 0.0008) return;
     this._lastHeatmapDotRatio = ratio;
 
     // Tính chiều cao Y khớp chính xác 100% với đường cong quadratic midpoint spline của SVG
@@ -1060,6 +1103,7 @@ class YtdmRenderer {
     if (!this.W) this.measure(true);
     const rec = this._placeUser(it);
     if (rec && fromRect) rec.intro = fromRect;
+    this._wakeLoop();
     return it;
   }
 
@@ -3853,6 +3897,7 @@ class YtdmRenderer {
       this._dimAnim.cancel();
       this._dimAnim = null;
     }
+    this.dimLayer.style.display = 'block';
     const anim = this.dimLayer.animate(
       [
         { opacity: startOpacity, offset: 0 },
@@ -3868,7 +3913,10 @@ class YtdmRenderer {
     );
     this._dimAnim = anim;
     anim.onfinish = () => {
-      if (this._dimAnim === anim) this._dimAnim = null;
+      if (this._dimAnim === anim) {
+        this._dimAnim = null;
+        if (this.dimLayer) this.dimLayer.style.display = 'none';
+      }
     };
   }
 
@@ -3877,7 +3925,10 @@ class YtdmRenderer {
       this._dimAnim.cancel();
       this._dimAnim = null;
     }
-    if (this.dimLayer) this.dimLayer.style.opacity = '0';
+    if (this.dimLayer) {
+      this.dimLayer.style.opacity = '0';
+      this.dimLayer.style.display = 'none';
+    }
   }
 
   _removeEntry(entry) {
@@ -4028,6 +4079,7 @@ class YtdmRenderer {
     this._heatmapMorphing = false;
     this._heatmapTargetYs = null;
     this._updateHeatmap();
+    this._wakeLoop();
   }
 
   _applyEntryTransform(entry, x, y) {
@@ -4290,7 +4342,8 @@ class YtdmRenderer {
   }
 
   _tick(now) {
-    this.raf = requestAnimationFrame(this._tick);
+    this.raf = 0;
+    if (this._destroyed || document.hidden) return;
     const ts = typeof now === 'number' ? now : performance.now();
     const dt = this._lastTickTs ? Math.min(0.05, Math.max(0, (ts - this._lastTickTs) / 1000)) : 0.016;
     this._lastTickTs = ts;
@@ -4432,7 +4485,6 @@ class YtdmRenderer {
         this._shattering = false;
         this.clearEls();
       }
-      if (this.dimLayer) this.dimLayer.style.display = '';
       this.layer.style.display = '';
       if (this.flareLayer) this.flareLayer.style.display = '';
       this._pendingFlashIn = true;
@@ -4446,6 +4498,12 @@ class YtdmRenderer {
 
     const rawT = this.video.currentTime;
     const rawPlaying = !this.video.paused && !this.video.ended && this.video.readyState >= 2;
+    // Tạm dừng các CSS animation blur nền (như hiệu ứng ma trơi) khi video đang dừng hẳn
+    const isPausedVisual = !rawPlaying && !this._coastActive && !this._scrubActive;
+    if (isPausedVisual !== this._wasPausedVisual) {
+      this._wasPausedVisual = isPausedVisual;
+      this.layer.classList.toggle('is-paused', isPausedVisual);
+    }
     // Khi vừa bấm Phát tiếp từ trạng thái Tạm dừng: chờ đúng khung hình đầu tiên video.currentTime thực sự chạy
     // rồi mới thả GPU animation để không bao giờ bị giật lùi trong 0.2–0.4s đầu lúc YouTube nạp bộ đệm âm thanh!
     let videoPlaying = rawPlaying;
@@ -4577,17 +4635,19 @@ class YtdmRenderer {
           if (e.engaged || !e.gpuAnim) { anyEngaged = true; break; }
         }
         if (!anyEngaged) {
-          // Video đang dừng: 0% CPU. Video đang phát đều: GPU Compositor đã tự vẽ 60-240 FPS,
-          // CPU chỉ cần quét spawn/dọn bình luận mỗi 60ms (~16Hz thay vì 144Hz)!
-          if (!videoPlaying && this._lastIdleT === t && this._lastIdleLayoutLen === this.layout.length) {
+          // Video đang dừng hẳn & không còn hiệu ứng: NGỦ rAF hoàn toàn (0% CPU, tự thức dậy ngay khi Play/Seek/Click)!
+          if (!rawPlaying && !videoPlaying && !this._heatmapMorphing && this._lastIdleT === t && this._lastIdleLayoutLen === this.layout.length) {
             return;
           }
+          // Video đang phát đều: GPU Compositor tự vẽ 60-240 FPS, CPU chỉ quét spawn/dọn mỗi 60ms (~16Hz)
           if (videoPlaying && (ts - this._lastGpuScanMs) < 60) {
+            this.raf = requestAnimationFrame(this._tick);
             return;
           }
         }
       }
     }
+    this.raf = requestAnimationFrame(this._tick);
     this._forceTickOnce = false;
     this._lastGpuScanMs = ts;
     this._lastGpuPlaying = videoPlaying;
@@ -4696,13 +4756,25 @@ class YtdmRenderer {
   }
 
   destroy() {
-    cancelAnimationFrame(this.raf);
+    this._destroyed = true;
+    if (this.raf) cancelAnimationFrame(this.raf);
+    this.raf = 0;
     if (this._shatterTimer) {
       clearTimeout(this._shatterTimer);
       this._shatterTimer = 0;
     }
     this.ro.disconnect();
+    if (this._adObserver) this._adObserver.disconnect();
     this.video.removeEventListener('seeking', this._onSeeking);
+    if (this._wakeVideoEvts && this._onWake) {
+      for (const ev of this._wakeVideoEvts) {
+        this.video.removeEventListener(ev, this._onWake);
+      }
+    }
+    if (this._onWake) document.removeEventListener('visibilitychange', this._onWake);
+    if (this._onLayerPointerDown) {
+      this.layer.removeEventListener('pointerdown', this._onLayerPointerDown, { capture: true });
+    }
     this.clearEls();
     this._stopDim();
     this._hideContextMenu();

@@ -540,24 +540,36 @@
       ensureCosmicWarpField(st);
     }
 
-    // Bám sát trục Y giữa ngang hàng nút Like/Chia sẻ theo thời gian thực (tự dừng ngay khi chữ mờ biến mất)
-    const syncNotePos = () => {
+    // Bám sát trục Y giữa ngang hàng nút Like/Chia sẻ theo thời gian thực (~10Hz để tránh layout thrash 60-240Hz)
+    let lastSyncMs = 0;
+    let lastTop = NaN;
+    let lastRight = NaN;
+    const syncNotePos = (nowMs) => {
       if (borrowState !== st || !st.noteEl || !st.noteEl.isConnected) {
         st.trackRaf = 0;
         return;
       }
-      if (st.above && st.above.isConnected && st.likeHost && st.likeHost.isConnected) {
-        const aR = st.above.getBoundingClientRect();
-        const lR = st.likeHost.getBoundingClientRect();
-        const bEl = st.likeHost.querySelector('button, .yt-spec-button-shape-next') || st.likeHost;
-        const bR = bEl.getBoundingClientRect();
-        const h = bR.height > 16 ? bR.height : lR.height;
-        const midY = (bR.top - aR.top) + h * 0.5;
-        const rightPx = st.isThanks
-          ? Math.max(12, aR.right - lR.left + 12)
-          : Math.max(8, aR.right - lR.right + 12);
-        st.noteEl.style.top = `${midY.toFixed(1)}px`;
-        st.noteEl.style.right = `${rightPx.toFixed(1)}px`;
+      if (!lastSyncMs || (nowMs - lastSyncMs) >= 100) {
+        lastSyncMs = nowMs;
+        if (st.above && st.above.isConnected && st.likeHost && st.likeHost.isConnected) {
+          const aR = st.above.getBoundingClientRect();
+          const lR = st.likeHost.getBoundingClientRect();
+          const bEl = st.likeHost.querySelector('button, .yt-spec-button-shape-next') || st.likeHost;
+          const bR = bEl.getBoundingClientRect();
+          const h = bR.height > 16 ? bR.height : lR.height;
+          const midY = (bR.top - aR.top) + h * 0.5;
+          const rightPx = st.isThanks
+            ? Math.max(12, aR.right - lR.left + 12)
+            : Math.max(8, aR.right - lR.right + 12);
+          if (Math.abs(midY - lastTop) > 0.3 || Number.isNaN(lastTop)) {
+            st.noteEl.style.top = `${midY.toFixed(1)}px`;
+            lastTop = midY;
+          }
+          if (Math.abs(rightPx - lastRight) > 0.3 || Number.isNaN(lastRight)) {
+            st.noteEl.style.right = `${rightPx.toFixed(1)}px`;
+            lastRight = rightPx;
+          }
+        }
       }
       st.trackRaf = requestAnimationFrame(syncNotePos);
     };
@@ -1949,10 +1961,11 @@
     document.addEventListener('yt-navigate-finish', onNavigate);
     document.addEventListener('yt-page-data-updated', onNavigate);
     window.addEventListener('popstate', onNavigate);
-    // Dự phòng khi sự kiện SPA bị bỏ lỡ / nút bị YouTube vẽ lại
+    // Dự phòng khi sự kiện SPA bị bỏ lỡ / nút bị YouTube vẽ lại (bỏ qua hoàn toàn khi tab đang ẩn)
     setInterval(() => {
+      if (document.hidden) return;
       onNavigate();
-    }, 1000);
+    }, 2500);
     onNavigate();
   })();
 })();

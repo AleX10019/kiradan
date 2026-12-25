@@ -7,8 +7,8 @@
   height: 100%;
   pointer-events: none;
   z-index: 20; /* ngay trên video, dưới lớp bình luận bay (z-index: 21) & ánh sáng (22) */
+  display: none;
   opacity: 0;
-  will-change: opacity;
   background: radial-gradient(
     ellipse at 50% 45%,
     rgba(0, 0, 0, 0.48) 0%,
@@ -871,6 +871,11 @@ html.yt-lg-native-blur .html5-video-player.yt-lg-active .ytdm-reply-btn {
   -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.08) 0%, #000 22px, #000 calc(100% - 22px), rgba(0, 0, 0, 0.08) 100%);
   mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.08) 0%, #000 22px, #000 calc(100% - 22px), rgba(0, 0, 0, 0.08) 100%);
 }
+.ytdm-layer.is-paused .ytdm-item.ytdm-ghost::before,
+.ytdm-layer.is-paused .ytdm-item.ytdm-ghost::after {
+  animation-play-state: paused !important;
+}
+
 .ytdm-pblur-edge {
   position: absolute;
   left: 0;
@@ -878,6 +883,7 @@ html.yt-lg-native-blur .html5-video-player.yt-lg-active .ytdm-reply-btn {
   height: 26px;
   pointer-events: none;
   z-index: 3;
+  display: none;
   opacity: 0;
   transition: opacity 0.18s ease;
 }
@@ -890,18 +896,21 @@ html.yt-lg-native-blur .html5-video-player.yt-lg-active .ytdm-reply-btn {
 }
 .ytdm-pblur-top {
   top: 0;
-  -webkit-backdrop-filter: blur(1.4px);
-  backdrop-filter: blur(1.4px);
   -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 46%, transparent 100%);
   mask-image: linear-gradient(to bottom, #000 0%, #000 46%, transparent 100%);
 }
-.ytdm-pblur-top::before {
+.ytdm-pblur-wrap.has-top > .ytdm-pblur-top {
+  display: block;
+  -webkit-backdrop-filter: blur(1.4px);
+  backdrop-filter: blur(1.4px);
+}
+.ytdm-pblur-wrap.has-top > .ytdm-pblur-top::before {
   -webkit-backdrop-filter: blur(3.2px);
   backdrop-filter: blur(3.2px);
   -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 26%, transparent 72%);
   mask-image: linear-gradient(to bottom, #000 0%, #000 26%, transparent 72%);
 }
-.ytdm-pblur-top::after {
+.ytdm-pblur-wrap.has-top > .ytdm-pblur-top::after {
   -webkit-backdrop-filter: blur(5.5px);
   backdrop-filter: blur(5.5px);
   -webkit-mask-image: linear-gradient(to bottom, #000 0%, transparent 44%);
@@ -909,18 +918,21 @@ html.yt-lg-native-blur .html5-video-player.yt-lg-active .ytdm-reply-btn {
 }
 .ytdm-pblur-bottom {
   bottom: 0;
-  -webkit-backdrop-filter: blur(1.4px);
-  backdrop-filter: blur(1.4px);
   -webkit-mask-image: linear-gradient(to top, #000 0%, #000 46%, transparent 100%);
   mask-image: linear-gradient(to top, #000 0%, #000 46%, transparent 100%);
 }
-.ytdm-pblur-bottom::before {
+.ytdm-pblur-wrap.has-bottom > .ytdm-pblur-bottom {
+  display: block;
+  -webkit-backdrop-filter: blur(1.4px);
+  backdrop-filter: blur(1.4px);
+}
+.ytdm-pblur-wrap.has-bottom > .ytdm-pblur-bottom::before {
   -webkit-backdrop-filter: blur(3.2px);
   backdrop-filter: blur(3.2px);
   -webkit-mask-image: linear-gradient(to top, #000 0%, #000 26%, transparent 72%);
   mask-image: linear-gradient(to top, #000 0%, #000 26%, transparent 72%);
 }
-.ytdm-pblur-bottom::after {
+.ytdm-pblur-wrap.has-bottom > .ytdm-pblur-bottom::after {
   -webkit-backdrop-filter: blur(5.5px);
   backdrop-filter: blur(5.5px);
   -webkit-mask-image: linear-gradient(to top, #000 0%, transparent 44%);
@@ -1318,6 +1330,10 @@ html.yt-lg-native-blur .html5-video-player.yt-lg-active .ytdm-reply-btn {
   pointer-events: none;
   z-index: 22;
   mix-blend-mode: plus-lighter;
+}
+/* Gỡ hoàn toàn lớp blend plus-lighter phủ toàn video khi không có tia sáng đăng bình luận để GPU khôi phục Hardware Video Overlay */
+.ytdm-flare-layer:empty {
+  display: none;
 }
 .ytdm-flare-wrap {
   position: absolute;
@@ -2183,6 +2199,13 @@ html.yt-lg-native-blur .html5-video-player.yt-lg-active .ytdm-reply-btn {
   overflow: visible;
   filter: drop-shadow(0 0 4px rgba(130, 210, 255, 0.42));
 }
+/* Tắt filter drop-shadow & box-shadow khi sóng nhiệt đang ẩn để GPU không phải dựng offscreen layer vô ích */
+.ytdm-heatmap-wrap:not(.is-pinned):not(.is-hovering):not(.is-peak-peek) .ytdm-heatmap-svg {
+  filter: none !important;
+}
+.ytdm-heatmap-wrap:not(.is-pinned):not(.is-hovering):not(.is-peak-peek) .ytdm-heatmap-dot {
+  box-shadow: none !important;
+}
 .ytdm-heatmap-wrap.is-sweeping .ytdm-heatmap-svg {
   animation: ytdm-heatmap-sweep 1s cubic-bezier(0.38, 0, 0.08, 1) both;
 }
@@ -2203,15 +2226,17 @@ html.yt-lg-native-blur .html5-video-player.yt-lg-active .ytdm-reply-btn {
   height: 36px;
   margin-left: -48px;
   pointer-events: none;
+  display: none;
   opacity: 0;
   background:
     radial-gradient(circle at 78% 72%, rgba(255, 255, 255, 1) 0%, rgba(190, 238, 255, 0.92) 22%, rgba(110, 205, 255, 0.42) 48%, transparent 74%),
     linear-gradient(90deg, transparent 0%, rgba(150, 224, 255, 0.55) 68%, rgba(255, 255, 255, 0.95) 82%, transparent 100%);
   filter: blur(2.5px);
   mix-blend-mode: plus-lighter;
-  will-change: left, opacity, transform;
 }
 .ytdm-heatmap-wrap.is-sweeping .ytdm-heatmap-spark {
+  display: block;
+  will-change: left, opacity, transform;
   animation:
     ytdm-heatmap-spark-move 1s cubic-bezier(0.38, 0, 0.08, 1) both,
     ytdm-heatmap-spark-fade 1s ease-out both;
@@ -2245,7 +2270,6 @@ html.yt-lg-native-blur .html5-video-player.yt-lg-active .ytdm-reply-btn {
     0 0 10px rgba(175, 232, 255, 0.95),
     0 0 18px rgba(100, 195, 255, 0.72);
   transition: opacity 0.24s ease;
-  will-change: left, top;
 }
 .ytdm-heatmap-wrap.is-ready .ytdm-heatmap-dot {
   opacity: 1;

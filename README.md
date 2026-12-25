@@ -16,6 +16,7 @@ Chrome / Brave / Edge extension (Manifest V3) that turns YouTube comments into *
   - Randomized `0.01s` staggered non-linear seek waves.
   - High-energy white-cyan **Flash + mechanical tick SFX** per class layer when toggling KiraDan ON/OFF while comments keep gliding smoothly on GPU.
   - Toggleable **Highlight special comments** (creator heart glow & owner badge) and minimalist right-aligned status text with glowing live counters.
+- **GPU/CPU Idle & Layer Optimization:** Event-driven `requestAnimationFrame` sleep (`0%` CPU when paused, disabled, in ads, or background tab), auto-hidden fullscreen dim & blend layers when idle, zero-layout-thrash hidden heatmap, and on-demand progressive scroll blur.
 - **Refined Default Profile:** Updated out-of-the-box defaults (`fontScale: 0.6`, `maxChars: 60`, `depthOfField: false`, `virtualComment: true`, `extraFetchLimit: 1800`, `borrowLikeBar: true`).
 
 ---
@@ -27,7 +28,7 @@ Chrome / Brave / Edge extension (Manifest V3) that turns YouTube comments into *
 - **iOS-Style Comment Right-Click Menu:** Copy text, per-URL Copy link buttons, Like, Creator Heart, **Translate › (5 languages)**, Official YouTube Report, and Reply.
 - **3D Depth of Field (DoF):** Toggleable 3D depth blur (`0.5–6.0 px`) with live popup preview.
 - **Ghost Comment (Virtual Mode) & Self-Reply:** Toggle **`👻`** on the video bar to launch monochrome Ghost Comments with drifting ghostly wisps and reply virtually to yourself without posting to YouTube.
-- **Deep Synergy with [KiraGlass v2.3](https://github.com/AleX10019/kiraglass):** Automatically synchronizes all 3 glass styles (*Liquid Glass*, *Standard Blur*, *Clear*), spring physics, rubber-band drag/overscroll, Tilt 3D, and luminous launch shockwaves — while falling back cleanly to YouTube's native look when KiraGlass is off.
+- **Deep Synergy with [KiraGlass v2.4](https://github.com/AleX10019/kiraglass):** Automatically synchronizes all 3 glass styles (*Liquid Glass*, *Standard Blur*, *Clear*), spring physics, rubber-band drag/overscroll, Tilt 3D, and luminous launch shockwaves — while falling back cleanly to YouTube's native look when KiraGlass is off.
 - **Smart Pacing, Profiles & 5 Languages:** Density (`1–100/min`), background highlight scanning (`+2000` extra comments), JSON Profiles Import/Export, 5 languages (**English, Tiếng Việt, 日本語, 简体中文, 한국어**), and 1-click Windows `Update.bat` with SHA-256 verification.
 
 ---
@@ -60,4 +61,4 @@ When a new version is available, the extension icon shows a **`NEW`** badge:
 
 ## License
 
-[MIT](LICENSE) © 2026 AleX10019
+[GPL-3.0](LICENSE) © 2026 AleX10019

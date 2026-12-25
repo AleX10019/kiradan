@@ -1,7 +1,7 @@
 @echo off
 setlocal
 chcp 65001 >nul
-title YouTube Danmaku - Auto Updater
+title KiraDan - Auto Updater
 set "EXT_DIR=%~dp0"
 set "SELF_BAT=%~f0"
 (
@@ -13,7 +13,7 @@ $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $Repo = 'AleX10019/youtube-danmaku'
-$ExtName = 'YouTube Danmaku'
+$ExtName = 'KiraDan'
 $ExtDir = $env:EXT_DIR.TrimEnd('\', '/')
 
 function Compare-Ver([string]$a, [string]$b) {
@@ -53,7 +53,7 @@ Write-Host "Current: v$localVer"
 
 Write-Host 'Checking GitHub for the latest release...' -ForegroundColor Gray
 $headers = @{
-  'User-Agent' = 'YouTube-Danmaku-Updater/1.0'
+  'User-Agent' = 'KiraDan-Updater/1.0'
   'Accept'     = 'application/vnd.github+json'
 }
 
@@ -68,6 +68,7 @@ try {
 $latestTag = [string]$release.tag_name
 $latestVer = $latestTag -replace '^v', ''
 $zipAsset = $release.assets | Where-Object { $_.name -like '*.zip' } | Select-Object -First 1
+$shaAsset = $release.assets | Where-Object { $_.name -like '*.sha256' } | Select-Object -First 1
 if (-not $zipAsset) {
   Write-Host "No .zip asset found in release $latestTag." -ForegroundColor Red
   Finish 1
@@ -89,11 +90,23 @@ if ($cmp -le 0) {
 
 $tmpId = [Guid]::NewGuid().ToString('N').Substring(0, 8)
 $tmpZip = Join-Path $env:TEMP "ytdm-update-$tmpId.zip"
+$tmpSha = Join-Path $env:TEMP "ytdm-update-$tmpId.sha256"
 $tmpDir = Join-Path $env:TEMP "ytdm-update-$tmpId"
 
 try {
   Write-Host "Downloading $($zipAsset.name)..." -ForegroundColor Cyan
   Invoke-WebRequest -Uri $zipAsset.browser_download_url -OutFile $tmpZip -Headers $headers -UseBasicParsing -TimeoutSec 60
+
+  if ($shaAsset) {
+    Write-Host 'Verifying SHA-256 checksum...' -ForegroundColor Cyan
+    Invoke-WebRequest -Uri $shaAsset.browser_download_url -OutFile $tmpSha -Headers $headers -UseBasicParsing -TimeoutSec 20
+    $expectedHash = ((Get-Content -LiteralPath $tmpSha -Raw -Encoding UTF8).Trim() -split '\s+')[0].ToLowerInvariant()
+    $actualHash = (Get-FileHash -LiteralPath $tmpZip -Algorithm SHA256).Hash.ToLowerInvariant()
+    if (-not $expectedHash -or $expectedHash -ne $actualHash) {
+      throw "SHA-256 verification failed! Expected $expectedHash, got $actualHash."
+    }
+    Write-Host "SHA-256 verified OK ($($actualHash.Substring(0, 12))...)" -ForegroundColor Green
+  }
 
   Write-Host 'Extracting package...' -ForegroundColor Cyan
   Expand-Archive -LiteralPath $tmpZip -DestinationPath $tmpDir -Force
@@ -117,15 +130,16 @@ try {
 
   Write-Host ''
   Write-Host "SUCCESS! $ExtName updated to v$latestVer." -ForegroundColor Green
-  Write-Host 'Next step: Open chrome://extensions and click Reload on YouTube Danmaku.' -ForegroundColor Yellow
-  Write-Host '(Buoc cuoi: Mo chrome://extensions va bam Reload cho YouTube Danmaku.)' -ForegroundColor Yellow
-  Write-Host 'All your settings are safely preserved.' -ForegroundColor DarkGray
+  Write-Host 'Next step: Open chrome://extensions and click Reload on KiraDan.' -ForegroundColor Yellow
+  Write-Host '(Buoc cuoi: Mo chrome://extensions va bam Reload cho KiraDan.)' -ForegroundColor Yellow
+  Write-Host 'All your settings & profiles are safely preserved.' -ForegroundColor DarkGray
 } catch {
   Write-Host ''
   Write-Host "Update failed: $($_.Exception.Message)" -ForegroundColor Red
   Finish 1
 } finally {
   if (Test-Path -LiteralPath $tmpZip) { Remove-Item -LiteralPath $tmpZip -Force -ErrorAction SilentlyContinue }
+  if (Test-Path -LiteralPath $tmpSha) { Remove-Item -LiteralPath $tmpSha -Force -ErrorAction SilentlyContinue }
   if (Test-Path -LiteralPath $tmpDir) { Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue }
 }
 

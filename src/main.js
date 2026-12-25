@@ -9,9 +9,13 @@
   let currentVid = null;
   let scheduledVid = null;
   let loadAbort = null;
+  let reloadTimer = 0;
   let toastEl = null;
   let toastTimer = 0;
+  let toastHoldUntil = 0;
   let cachedProfile = { author: '', avatar: '' };
+  let lastStatusWrite = 0;
+  let replyTarget = null; // { item, key } khi đang trả lời 1 bình luận đang bay
   const stores = new Map();
   const userComments = new Map(); // videoId → [{ id, text, author, avatar, time, laneFrac }]
 
@@ -89,8 +93,31 @@
     return store;
   }
 
-  /* ---------- Toast ---------- */
-  function toast(msg, ms = 2500) {
+  /* ---------- Trạng thái tải bình luận phụ (đồng bộ cho popup) ---------- */
+  function publishExtraStatus(status, force = false) {
+    const now = Date.now();
+    if (!force && now - lastStatusWrite < 240) return;
+    lastStatusWrite = now;
+    try {
+      chrome.storage.local.set({
+        ytdmExtraStatus: status ? { ...status, ts: now } : null,
+      });
+    } catch (_) { /* ignore */ }
+  }
+
+  /* ---------- Toast (hiển thị tư cách phụ đề ở giữa phía dưới, đồng bộ kính KiraGlass) ---------- */
+  function notifyToastState(p, visible) {
+    if (!p) return;
+    try {
+      p.dispatchEvent(new CustomEvent('yt-danmaku-toast-change', {
+        bubbles: true,
+        detail: { visible: !!visible },
+      }));
+    } catch (_) { /* ignore */ }
+  }
+
+  function toast(msg, ms = 2500, isBackground = false) {
+    if (isBackground && Date.now() < toastHoldUntil) return;
     const p = getPlayer();
     if (!p) return;
     if (!toastEl || !p.contains(toastEl)) {
@@ -98,14 +125,25 @@
       toastEl.className = 'ytdm-toast';
       p.appendChild(toastEl);
     }
-    toastEl.textContent = '💬 ' + msg;
+    toastEl.textContent = String(msg || '');
     toastEl.classList.add('show');
+    notifyToastState(p, true);
     clearTimeout(toastTimer);
-    if (ms > 0) toastTimer = setTimeout(() => toastEl && toastEl.classList.remove('show'), ms);
+    if (!isBackground) {
+      toastHoldUntil = ms > 0 ? Date.now() + ms : 0;
+    }
+    if (ms > 0) {
+      toastTimer = setTimeout(() => {
+        if (toastEl) toastEl.classList.remove('show');
+        notifyToastState(getPlayer(), false);
+      }, ms);
+    }
   }
   function hideToast() {
     clearTimeout(toastTimer);
+    toastHoldUntil = 0;
     if (toastEl) toastEl.classList.remove('show');
+    notifyToastState(getPlayer(), false);
   }
 
   /* ---------- Nút bật/tắt trên thanh điều khiển ---------- */
@@ -137,12 +175,24 @@
     return svg;
   }
 
+  function resolveControlHost(player) {
+    const chromeControls = player.querySelector('.ytp-chrome-controls') || player;
+    const right = chromeControls.querySelector('.ytp-right-controls');
+    if (!right) return null;
+    const rcLeft = chromeControls.querySelector('.ytp-right-controls-left');
+    if (rcLeft && window.getComputedStyle(rcLeft).display !== 'none') {
+      return rcLeft;
+    }
+    return right;
+  }
+
   function ensureToggle(player) {
-    const controls = player.querySelector('.ytp-right-controls');
-    if (!controls) return;
-    const rcLeft = controls.querySelector(':scope > .ytp-right-controls-left');
-    const host = (rcLeft && rcLeft.offsetWidth > 0) ? rcLeft : controls;
-    let btn = controls.querySelector('.ytdm-toggle');
+    const host = resolveControlHost(player);
+    if (!host) return;
+    // Khử trùng lặp tuyệt đối mọi nút .ytdm-toggle nếu có (kể cả khi kéo nhóm nút giữa trái ↔ phải)
+    const allBtns = Array.from(player.querySelectorAll('.ytdm-toggle'));
+    let btn = allBtns[0] || null;
+    for (let i = 1; i < allBtns.length; i++) allBtns[i].remove();
     if (!btn) {
       btn = document.createElement('button');
       btn.type = 'button';
@@ -154,6 +204,10 @@
           chrome.storage.sync.set({ enabled: !settings.enabled });
         } catch (_) { /* tab cũ sau khi reload extension */ }
       });
+      const composer = host.querySelector(':scope > .ytdm-composer');
+      if (composer) composer.after(btn);
+      else host.prepend(btn);
+    } else if (btn.parentElement !== host) {
       const composer = host.querySelector(':scope > .ytdm-composer');
       if (composer) composer.after(btn);
       else host.prepend(btn);
@@ -234,15 +288,15 @@
   }
 
   function ensureComposer(player) {
-    const right = player.querySelector('.ytp-right-controls');
-    if (!right) return;
-    // Nếu YouTube chia .ytp-right-controls thành left/right group, đặt vào đầu .ytp-right-controls-left
-    // để khớp cả chế độ grouped và split của các extension giao diện như Liquid Glass.
-    const rcLeft = right.querySelector(':scope > .ytp-right-controls-left');
-    const host = (rcLeft && rcLeft.offsetWidth > 0) ? rcLeft : right;
+    const host = resolveControlHost(player);
+    if (!host) return;
 
-    let wrap = player.querySelector('.ytdm-composer');
+    const visible = settings.enabled && settings.showComposer && !!currentVid;
+    const allWraps = Array.from(player.querySelectorAll('.ytdm-composer'));
+    let wrap = allWraps[0] || null;
+    for (let i = 1; i < allWraps.length; i++) allWraps[i].remove();
     if (!wrap) {
+      if (!visible) return;
       wrap = document.createElement('div');
       // Đặt class ytp-button + ytp-chapter-title bên trong .ytp-right-controls:
       //  • Nằm ngay trong pill gốc của YouTube (.ytp-right-controls)
@@ -278,11 +332,19 @@
       sendBtn.setAttribute('aria-label', t('sendAria'));
       sendBtn.appendChild(buildSendIcon());
 
+      const replyCancelBtn = document.createElement('button');
+      replyCancelBtn.type = 'button';
+      replyCancelBtn.className = 'ytdm-reply-cancel';
+      replyCancelBtn.textContent = '×';
+      replyCancelBtn.hidden = true;
+      replyCancelBtn.title = t('replyCancel');
+      replyCancelBtn.setAttribute('aria-label', t('replyCancel'));
+
       const sep = document.createElement('span');
       sep.className = 'ytdm-sep';
       sep.setAttribute('aria-hidden', 'true');
 
-      wrap.append(input, virtualBtn, tsBtn, sendBtn, sep);
+      wrap.append(replyCancelBtn, input, virtualBtn, tsBtn, sendBtn, sep);
 
       const insertTimestamp = () => {
         const p = getPlayer();
@@ -312,10 +374,80 @@
         const r = ensureRenderer();
         if (!r || !vid) return;
 
+        // Chế độ trả lời bình luận đang ghim
+        if (replyTarget) {
+          const target = replyTarget;
+          if (settings.soundEffects !== false && typeof ytdmSound !== 'undefined') {
+            ytdmSound.playPost(!!settings.virtualComment, r.video);
+          }
+          wrap.classList.remove('ytdm-sent');
+          void wrap.offsetWidth;
+          wrap.classList.add('ytdm-sent');
+          input.value = '';
+          wrap.classList.remove('has-text');
+
+          const profile = getCurrentUserProfile(vid);
+          const fromRect = wrap.getBoundingClientRect();
+          const isVirtualReply = !!settings.virtualComment || !!(target.item && target.item.isVirtual);
+          if (isVirtualReply) {
+            r.appendPostedReply(target.key, {
+              id: 'vr-' + Date.now(),
+              author: profile.author,
+              avatar: profile.avatar,
+              text,
+              publishedTime: t('justNow'),
+              likes: 0,
+              isLiked: false,
+              isVirtual: true,
+            }, fromRect);
+            clearReplyTarget(false);
+            if (vid === currentVid) toast(t('toastReplyVirtual'), 2000);
+            return;
+          }
+
+          try {
+            const store = getOrCreateStore(vid);
+            const params = target.replyCreateParams || (target.item && target.item.replyCreateParams);
+            const res = await store.postReply(params, text);
+            if (res && res.ok) {
+              if (res.author || res.avatar) saveProfile(res.author, res.avatar);
+              if (renderer && vid === currentVid) {
+                renderer.appendPostedReply(target.key, {
+                  id: res.commentId || ('r-' + Date.now()),
+                  author: (res && res.author) || profile.author,
+                  avatar: (res && res.avatar) || profile.avatar,
+                  text,
+                  publishedTime: t('justNow'),
+                  likes: 0,
+                  isLiked: false,
+                }, fromRect);
+              }
+              clearReplyTarget(false);
+              if (vid === currentVid) toast(t('toastReplyPosted'), 2400);
+            } else if (vid === currentVid) {
+              const reason = (res && res.reason) || (res && res.reasonKey ? t(res.reasonKey) : t('errUnknown'));
+              toast(t('toastReplyFailed', { reason }), 3500);
+            }
+          } catch (e) {
+            console.warn('[KiraDan] postReply failed:', e);
+            if (vid === currentVid) toast(t('toastReplyError'), 3500);
+          }
+          return;
+        }
+
         // 1. Phóng ngay bình luận từ ô nhập lên các làn chạy phía trên (cùng giao diện)
+        if (settings.soundEffects !== false && typeof ytdmSound !== 'undefined') {
+          ytdmSound.playPost(!!settings.virtualComment, r.video);
+        }
         const profile = getCurrentUserProfile(vid);
         const rect = wrap.getBoundingClientRect();
-        const it = r.addUserComment({ text, author: profile.author, avatar: profile.avatar }, rect);
+        const it = r.addUserComment({
+          text,
+          author: profile.author,
+          avatar: profile.avatar,
+          isVirtual: !!settings.virtualComment,
+          publishedTime: t('justNow'),
+        }, rect);
         if (it) {
           let list = userComments.get(vid);
           if (!list) {
@@ -324,6 +456,21 @@
           }
           list.push(it);
         }
+
+        // Phát tín hiệu đồng bộ hiệu ứng gợn sóng ánh sáng cho YouTube Liquid Glass (nếu đang bật)
+        try {
+          const p = getPlayer();
+          (p || window).dispatchEvent(new CustomEvent('yt-danmaku-launch', {
+            bubbles: true,
+            detail: {
+              x: rect.left + rect.width * 0.5,
+              y: rect.top + rect.height * 0.5,
+              width: rect.width,
+              height: rect.height,
+              virtual: !!settings.virtualComment,
+            },
+          }));
+        } catch (_) { /* ignore */ }
 
         // Hiệu ứng nảy nhẹ khi gửi
         wrap.classList.remove('ytdm-sent');
@@ -355,7 +502,7 @@
             toast(t('toastPostFailed', { reason }), 3500);
           }
         } catch (e) {
-          console.warn('[YouTube Danmaku] postComment failed:', e);
+          console.warn('[KiraDan] postComment failed:', e);
           if (vid === currentVid) toast(t('toastPostError'), 3500);
         }
       };
@@ -373,8 +520,17 @@
           submit();
         } else if (e.key === 'Escape') {
           e.preventDefault();
+          if (replyTarget) clearReplyTarget(true);
           input.blur();
         }
+      });
+      replyCancelBtn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      replyCancelBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        clearReplyTarget(true);
       });
       input.addEventListener('input', () => {
         wrap.classList.toggle('has-text', input.value.trim().length > 0);
@@ -383,11 +539,14 @@
         wrap.classList.add('is-focused');
         const p = getPlayer();
         if (p) p.classList.add('ytdm-typing');
+        if (settings.soundEffects !== false && typeof ytdmSound !== 'undefined') {
+          ytdmSound.warmUp();
+        }
       });
       input.addEventListener('blur', () => {
         wrap.classList.remove('is-focused');
         const p = getPlayer();
-        if (p) p.classList.remove('ytdm-typing');
+        if (p && !replyTarget) p.classList.remove('ytdm-typing');
       });
       virtualBtn.addEventListener('mousedown', (e) => {
         e.preventDefault();
@@ -426,14 +585,73 @@
       host.prepend(wrap);
     }
 
-    const visible = settings.enabled && settings.showComposer && !!currentVid;
     const isVirtual = !!settings.virtualComment;
-    wrap.style.display = visible ? '' : 'none';
+    const prevVis = wrap._ytdmVisible;
+    wrap._ytdmVisible = visible;
+
+    if (wrap._ytdmHideTimer) {
+      clearTimeout(wrap._ytdmHideTimer);
+      wrap._ytdmHideTimer = 0;
+    }
+
+    if (prevVis === undefined) {
+      // Initial mount (e.g. F5): apply immediately with zero flash
+      wrap.classList.remove('ytdm-collapsing');
+      wrap.hidden = !visible;
+      wrap.classList.toggle('ytdm-hidden', !visible);
+      if (visible) {
+        wrap.style.removeProperty('display');
+      } else {
+        wrap.style.setProperty('display', 'none', 'important');
+      }
+    } else if (prevVis !== visible) {
+      // Animated push-collapse / push-expand when toggling KiraDan ON/OFF!
+      const p = getPlayer();
+      if (p) {
+        p.dispatchEvent(new CustomEvent('yt-danmaku-toggle', { detail: { visible } }));
+      }
+      if (visible) {
+        wrap.hidden = false;
+        wrap.classList.remove('ytdm-hidden');
+        wrap.style.removeProperty('display');
+        wrap.classList.add('ytdm-collapsing');
+        void wrap.offsetWidth;
+        requestAnimationFrame(() => {
+          if (wrap.isConnected && wrap._ytdmVisible) {
+            wrap.classList.remove('ytdm-collapsing');
+          }
+        });
+      } else {
+        wrap.classList.remove('is-focused');
+        wrap.classList.add('ytdm-collapsing');
+        wrap._ytdmHideTimer = setTimeout(() => {
+          wrap._ytdmHideTimer = 0;
+          if (!wrap.isConnected || wrap._ytdmVisible) return;
+          wrap.hidden = true;
+          wrap.classList.add('ytdm-hidden');
+          wrap.classList.remove('ytdm-collapsing');
+          wrap.style.setProperty('display', 'none', 'important');
+        }, 320);
+      }
+    }
     wrap.classList.toggle('is-virtual', isVirtual);
+    wrap.classList.toggle('is-replying', !!replyTarget);
+    const rCancel = wrap.querySelector('.ytdm-reply-cancel');
+    if (rCancel) {
+      rCancel.hidden = !replyTarget;
+      rCancel.title = t('replyCancel');
+      rCancel.setAttribute('aria-label', t('replyCancel'));
+    }
     const inp = wrap.querySelector('.ytdm-input');
     if (inp) {
-      inp.placeholder = t(isVirtual ? 'inputPlaceholderVirtual' : 'inputPlaceholder');
+      const targetAuthor = replyTarget
+        ? (replyTarget.mentionAuthor || (replyTarget.item && replyTarget.item.author) || '')
+        : '';
+      inp.placeholder = replyTarget
+        ? t('replyPlaceholder', { author: targetAuthor })
+        : t(isVirtual ? 'inputPlaceholderVirtual' : 'inputPlaceholder');
       inp.setAttribute('aria-label', t('inputAria'));
+      if (!visible && document.activeElement === inp) inp.blur();
     }
     const vbtn = wrap.querySelector('.ytdm-virtual-btn');
     if (vbtn) {
@@ -459,6 +677,77 @@
     }
   }
 
+  function updateComposerReplyUI() {
+    const p = getPlayer();
+    if (!p) return;
+    ensureComposer(p);
+    if (replyTarget) {
+      p.classList.add('ytdm-typing');
+    } else {
+      const inp = p.querySelector('.ytdm-composer .ytdm-input');
+      if (!inp || document.activeElement !== inp) p.classList.remove('ytdm-typing');
+    }
+  }
+
+  function startReply(target) {
+    replyTarget = target;
+    updateComposerReplyUI();
+    const p = getPlayer();
+    const comp = p && p.querySelector('.ytdm-composer');
+    const inp = comp && comp.querySelector('.ytdm-input');
+    if (inp) {
+      // Nếu bấm trả lời một người cụ thể trong danh sách phản hồi → tự điền @Tên vào đầu giống YouTube
+      const mention = target && target.mentionAuthor ? String(target.mentionAuthor).trim() : '';
+      if (mention) {
+        const prefix = (mention.startsWith('@') ? mention : '@' + mention) + ' ';
+        const cur = inp.value.replace(/^@\S+\s+/, '');
+        inp.value = (prefix + cur).slice(0, inp.maxLength || 300);
+        if (comp) comp.classList.toggle('has-text', inp.value.trim().length > 0);
+      }
+      try {
+        inp.focus();
+        inp.setSelectionRange(inp.value.length, inp.value.length);
+      } catch (_) { /* ignore */ }
+    }
+  }
+
+  function clearReplyTarget(closeCard = false) {
+    const had = !!replyTarget;
+    replyTarget = null;
+    if (had) updateComposerReplyUI();
+    if (closeCard && renderer) renderer.closePinned(true);
+  }
+
+  // Click ra ngoài bình luận đang ghim / hộp chuột phải / hộp phản hồi → thu gọn mượt,
+  // cho bay tiếp, trả hộp về bình luận thường và CHẶN không cho click đóng đó làm tạm dừng video!
+  let suppressNextPlayerClickUntil = 0;
+  document.addEventListener('pointerdown', (e) => {
+    if (!renderer || !renderer.pinnedKey) return;
+    const tEl = e.target;
+    if (renderer.isPointInsidePinned(tEl)) return;
+    const p = getPlayer();
+    const comp = p && p.querySelector('.ytdm-composer');
+    if (comp && comp.contains(tEl)) return;
+    if (p && p.contains(tEl) && !(tEl.closest && tEl.closest('.ytp-chrome-bottom'))) {
+      suppressNextPlayerClickUntil = Date.now() + 400;
+    }
+    renderer.closePinned(false);
+  }, true);
+
+  document.addEventListener('click', (e) => {
+    if (!suppressNextPlayerClickUntil) return;
+    if (Date.now() > suppressNextPlayerClickUntil) {
+      suppressNextPlayerClickUntil = 0;
+      return;
+    }
+    const p = getPlayer();
+    if (p && p.contains(e.target) && !(e.target.closest && e.target.closest('.ytp-chrome-bottom'))) {
+      suppressNextPlayerClickUntil = 0;
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+
   function ensureRenderer() {
     const player = getPlayer();
     if (!player) return null;
@@ -468,9 +757,96 @@
       renderer.destroy();
       renderer = null;
       scheduledVid = null;
+      clearReplyTarget(false);
     }
     if (!renderer) {
       renderer = new YtdmRenderer(player, video, settings);
+      renderer.setHandlers({
+        onLike: async (item, wantLike) => {
+          // Chế độ Ghost Comment hoặc bình luận ảo / vừa đăng chưa có endpoint → Like ảo cục bộ, không gửi lên YouTube
+          if (settings.virtualComment || (item && item.isVirtual) || !(item && (wantLike ? item.likeAction : item.unlikeAction))) {
+            return { ok: true };
+          }
+          const vid = currentVid;
+          if (!vid) return { ok: false };
+          try {
+            const store = getOrCreateStore(vid);
+            const res = await store.toggleLike(item, wantLike);
+            if (res && !res.ok && vid === currentVid) {
+              const reason = res.reason || (res.reasonKey ? t(res.reasonKey) : t('errUnknown'));
+              toast(t('toastLikeFailed', { reason }), 2600);
+            }
+            return res;
+          } catch (err) {
+            console.warn('[KiraDan] toggleLike failed:', err);
+            if (vid === currentVid) toast(t('toastLikeError'), 2600);
+            return { ok: false };
+          }
+        },
+        onHeart: async (item, wantHeart) => {
+          if (settings.virtualComment || (item && item.isVirtual) || !(item && (wantHeart ? item.heartAction : item.unheartAction))) {
+            return { ok: true };
+          }
+          const vid = currentVid;
+          if (!vid) return { ok: false };
+          try {
+            const store = getOrCreateStore(vid);
+            const res = await store.toggleHeart(item, wantHeart);
+            if (res && !res.ok && vid === currentVid) {
+              const reason = res.reason || (res.reasonKey ? t(res.reasonKey) : t('errUnknown'));
+              toast(t('toastHeartFailed', { reason }), 2600);
+            }
+            return res;
+          } catch (err) {
+            console.warn('[KiraDan] toggleHeart failed:', err);
+            if (vid === currentVid) toast(t('toastHeartError'), 2600);
+            return { ok: false };
+          }
+        },
+        onFetchReplies: async (token) => {
+          const vid = currentVid;
+          if (!vid || !token) return { replies: [], next: null };
+          const store = getOrCreateStore(vid);
+          return store.fetchReplies(token);
+        },
+        onStartReply: (target) => startReply(target),
+        onCloseReply: () => clearReplyTarget(false),
+        onCopyText: async (txt, isLink) => {
+          if (!txt) return;
+          let ok = false;
+          try {
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+              await navigator.clipboard.writeText(txt);
+              ok = true;
+            }
+          } catch (_) { /* fallback below */ }
+          if (!ok) {
+            try {
+              const ta = document.createElement('textarea');
+              ta.value = txt;
+              ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none;';
+              document.body.appendChild(ta);
+              ta.select();
+              ok = document.execCommand('copy');
+              ta.remove();
+            } catch (_) { /* ignore */ }
+          }
+          if (ok) toast(t(isLink ? 'toastCopiedLink' : 'toastCopiedText'), 1800);
+        },
+        onReport: async (item) => {
+          if (!item) return;
+          const res = await ytdmBridge('openReportDialog', 1800, {
+            reportEndpoint: item.reportEndpoint || null,
+            text: item.fullText || item.text || '',
+            author: item.author || '',
+          });
+          if (!res || !res.ok) {
+            const commentsSec = document.getElementById('comments');
+            if (commentsSec) commentsSec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            toast(t('toastReportFallback'), 3000);
+          }
+        },
+      });
       if (currentVid && userComments.has(currentVid)) {
         renderer.setUserItems(userComments.get(currentVid));
       }
@@ -559,6 +935,10 @@
         scheduledVid = vid;
       }
 
+      const extraCap = Math.min(2000, Math.max(0, Number(settings.extraFetchLimit) || 0));
+      const willRunExtra = extraCap > 0 && !store.exhausted && !signal.aborted && vid === currentVid
+        && store.items.length < (want + extraCap);
+
       const schedule = builder.schedule();
       const timed = schedule.filter((x) => x.timed).length;
       const media = schedule.filter((x) => x.image).length;
@@ -567,38 +947,106 @@
         media ? t('toastMediaPart', { n: media }) : '',
       ].filter(Boolean).join(', ');
       toast(t('toastSelected', { count: schedule.length, dur: fmtDuration(duration) })
-        + (extra ? ` (${extra})` : ''), 3500);
+        + (extra ? ` (${extra})` : ''), willRunExtra ? 2200 : 3500);
 
       // Giai đoạn 2: Tải thêm phụ âm thầm tối đa `extraFetchLimit` (mặc định 2000) bình luận
-      // sau khi xong giai đoạn mật độ, vừa tải thêm vừa ưu tiên ghép bình luận có mốc thời gian vào lịch.
-      const extraCap = Math.min(2000, Math.max(0, Number(settings.extraFetchLimit) || 0));
-      if (extraCap > 0 && !store.exhausted && !signal.aborted && vid === currentVid) {
+      // sau khi xong giai đoạn mật độ, vừa tải thêm vừa ưu tiên ghép bình luận mốc thời gian & bình luận nổi bật vào lịch.
+      if (willRunExtra) {
         const extraTarget = want + extraCap;
-        if (store.items.length < extraTarget) {
-          try {
-            await store.fetchUntil(extraTarget, signal, () => {
-              if (signal.aborted || vid !== currentVid || !settings.enabled) return false;
-              if (store.userAvatar || store.userAuthor) saveProfile(store.userAuthor, store.userAvatar);
-              const addedExtra = builder.add(store.items, r.video.currentTime || 0, true);
-              if (addedExtra > 0) {
-                r.setSchedule(builder.schedule(), true);
+        const baseCount = store.items.length;
+        const planExtra = Math.max(1, extraTarget - baseCount);
+        let totalAddedExtra = 0;
+        let phase2Active = true;
+        publishExtraStatus({
+          state: 'loading',
+          videoId: vid,
+          cur: 0,
+          total: planExtra,
+          added: 0,
+        }, true);
+        // Sau khi toast "Đã tải X bình luận..." hết hạn (~2.25s), tự chuyển sang hiện trạng thái đang tải phụ
+        const startToastTimer = setTimeout(() => {
+          if (!phase2Active || signal.aborted || vid !== currentVid || !settings.enabled) return;
+          const scannedNow = Math.max(0, store.items.length - baseCount);
+          toast(t('toastExtraLoading', {
+            cur: Math.min(scannedNow, planExtra),
+            total: planExtra,
+            added: totalAddedExtra,
+          }), 0, true);
+        }, 2250);
+        try {
+          await store.fetchUntil(extraTarget, signal, () => {
+            if (signal.aborted || vid !== currentVid || !settings.enabled) return false;
+            if (store.userAvatar || store.userAuthor) saveProfile(store.userAuthor, store.userAvatar);
+            const addedExtra = builder.add(store.items, r.video.currentTime || 0, true);
+            if (addedExtra > 0) {
+              totalAddedExtra += addedExtra;
+              r.setSchedule(builder.schedule(), true);
+            }
+            const scannedNow = Math.max(0, store.items.length - baseCount);
+            const shownCur = Math.min(scannedNow, planExtra);
+            publishExtraStatus({
+              state: 'loading',
+              videoId: vid,
+              cur: shownCur,
+              total: planExtra,
+              added: totalAddedExtra,
+            });
+            toast(t('toastExtraLoading', {
+              cur: shownCur,
+              total: planExtra,
+              added: totalAddedExtra,
+            }), 0, true);
+            return true;
+          }, 130, true);
+          phase2Active = false;
+          clearTimeout(startToastTimer);
+          const totalScanned = Math.max(0, store.items.length - baseCount);
+          if (!signal.aborted && vid === currentVid && settings.enabled) {
+            publishExtraStatus({
+              state: 'done',
+              videoId: vid,
+              cur: totalScanned,
+              total: planExtra,
+              added: totalAddedExtra,
+            }, true);
+            const showFinishToast = () => {
+              if (signal.aborted || vid !== currentVid || !settings.enabled) return;
+              if (totalAddedExtra > 0) {
+                toast(t('toastExtraAdded', { n: totalAddedExtra }), 2800);
+              } else if (totalScanned > 0) {
+                toast(t('toastExtraDoneNone', { scanned: totalScanned }), 2000);
+              } else {
+                hideToast();
               }
-              // Nếu đã tắt đồng bộ mốc thời gian và đủ mật độ thì dừng sớm; còn khi bật thì quét đủ
-              // hạn mức tải phụ (+2000) để gom trọn mọi bình luận mốc thời gian tạo điểm highlight!
-              if (builder.full && !settings.useTimestamps) {
-                return false;
-              }
-              return true;
-            }, 300);
-          } catch (bgErr) {
-            if (bgErr && bgErr.name === 'AbortError') throw bgErr;
-            // Bỏ qua lỗi mạng tạm thời ở pha tải phụ nền (pha chính đã chạy bình thường)
+            };
+            const waitMs = Math.max(0, toastHoldUntil - Date.now());
+            if (waitMs > 0) setTimeout(showFinishToast, waitMs + 40);
+            else showFinishToast();
+          }
+        } catch (bgErr) {
+          phase2Active = false;
+          clearTimeout(startToastTimer);
+          if (bgErr && bgErr.name === 'AbortError') {
+            publishExtraStatus(null, true);
+            throw bgErr;
+          }
+          const totalScanned = Math.max(0, store.items.length - baseCount);
+          publishExtraStatus(totalScanned > 0
+            ? { state: 'done', videoId: vid, cur: totalScanned, total: planExtra, added: totalAddedExtra }
+            : null, true);
+          if (totalAddedExtra > 0 && vid === currentVid) {
+            toast(t('toastExtraAdded', { n: totalAddedExtra }), 2600);
+          } else {
+            hideToast();
           }
         }
+      } else {
+        publishExtraStatus(null, true);
       }
     } catch (e) {
       if (e && e.name === 'AbortError') return;
-      console.debug('[YouTube Danmaku]', e);
+      console.debug('[KiraDan]', e);
       toast(t('toastLoadError'), 3000);
     } finally {
       if (loadAbort === ac) loadAbort = null;
@@ -619,30 +1067,56 @@
     }
     currentVid = vid;
     scheduledVid = null;
+    clearReplyTarget(false);
+    if (reloadTimer) { clearTimeout(reloadTimer); reloadTimer = 0; }
     if (loadAbort) { loadAbort.abort(); loadAbort = null; }
     if (renderer) {
-      renderer.setSchedule([], false);
-      renderer.setUserItems(vid && userComments.has(vid) ? userComments.get(vid) : []);
+      renderer.resetForVideo();
+      if (vid && userComments.has(vid)) {
+        renderer.setUserItems(userComments.get(vid));
+      }
     }
     const p = getPlayer();
     if (p) ensureComposer(p);
     hideToast();
+    publishExtraStatus(null, true);
     if (vid) {
       waitFor(() => ensureRenderer(), 20000).then(() => {});
       load();
     }
   }
 
+  function scheduleReload() {
+    if (reloadTimer) clearTimeout(reloadTimer);
+    reloadTimer = setTimeout(() => {
+      reloadTimer = 0;
+      if (settings.enabled && currentVid) load();
+    }, 140);
+  }
+
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'sync') return;
-    const wasEnabled = settings.enabled;
-    let reload = false;
+    const prev = { ...settings };
+    const rawNext = { ...settings };
+    let anyRelevant = false;
     for (const [k, ch] of Object.entries(changes)) {
       if (!(k in YTDM_DEFAULTS)) continue;
-      settings[k] = ch.newValue === undefined ? YTDM_DEFAULTS[k] : ch.newValue;
-      if (YTDM_RELOAD_KEYS.includes(k)) reload = true;
+      rawNext[k] = ch.newValue === undefined ? YTDM_DEFAULTS[k] : ch.newValue;
+      anyRelevant = true;
     }
-    if (renderer) renderer.applySettings(settings);
+    if (!anyRelevant) return;
+
+    settings = ytdmSanitizeSettings(rawNext);
+    let reload = false;
+    for (const k of YTDM_RELOAD_KEYS) {
+      if (settings[k] !== prev[k]) {
+        reload = true;
+        break;
+      }
+    }
+
+    const willReload = Boolean(currentVid && settings.enabled && prev.enabled && reload);
+    if (renderer) renderer.applySettings(settings, willReload);
     const p = getPlayer();
     if (p && currentVid) {
       ensureToggle(p);
@@ -650,25 +1124,34 @@
     }
 
     if (!currentVid) return;
-    if (settings.enabled && !wasEnabled) {
+    if (settings.enabled && !prev.enabled) {
       toast(t('toastEnabled'), 1500);
-      if (scheduledVid !== currentVid && !loadAbort) load();
-    } else if (!settings.enabled && wasEnabled) {
+      if (scheduledVid !== currentVid && !loadAbort) scheduleReload();
+    } else if (!settings.enabled && prev.enabled) {
+      if (reloadTimer) { clearTimeout(reloadTimer); reloadTimer = 0; }
       if (loadAbort) { loadAbort.abort(); loadAbort = null; }
       toast(t('toastDisabled'), 1500);
-    } else if (settings.enabled && reload) {
-      load();
+    } else if (willReload) {
+      scheduleReload();
     }
   });
 
   (async () => {
     loadCachedProfile();
     settings = await ytdmLoadSettings();
+    document.addEventListener('yt-navigate-start', () => {
+      // Dọn sạch ngay khoảnh khắc vừa bấm chuyển sang video khác (trước khi video mới bắt đầu phát)
+      if (renderer) renderer.resetForVideo();
+      clearReplyTarget(false);
+      if (loadAbort) { loadAbort.abort(); loadAbort = null; }
+    });
     document.addEventListener('yt-navigate-finish', onNavigate);
+    document.addEventListener('yt-page-data-updated', onNavigate);
+    window.addEventListener('popstate', onNavigate);
     // Dự phòng khi sự kiện SPA bị bỏ lỡ / nút bị YouTube vẽ lại
     setInterval(() => {
       onNavigate();
-    }, 1500);
+    }, 1000);
     onNavigate();
   })();
 })();

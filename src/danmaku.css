@@ -46,9 +46,13 @@
   transform-origin: 0 0;
   transform: translate3d(-9999px, 0, 0);
   user-select: none;
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
   color: #fff;
   /* độ đậm người dùng chọn × độ sâu (bình luận ở xa mờ hơn) */
   opacity: calc(var(--ytdm-opacity) * var(--ytdm-depth, 1));
+  transition: opacity 0.26s cubic-bezier(0.12, 1, 0.22, 1);
   font-family: "Roboto", "Segoe UI", "Noto Sans", "Noto Sans JP", "Hiragino Kaku Gothic ProN",
     "Hiragino Sans", "Yu Gothic UI", "Meiryo", Arial, sans-serif;
   text-shadow:
@@ -56,6 +60,854 @@
     0 0 3px rgba(0, 0, 0, 0.75),
     1px 1px 2px rgba(0, 0, 0, 0.9);
 }
+.ytdm-item.ytdm-dragging {
+  z-index: 950 !important;
+  opacity: 1 !important;
+  cursor: grabbing !important;
+}
+.ytdm-item.ytdm-hovered,
+.ytdm-item.ytdm-pinned {
+  z-index: 900 !important;
+  opacity: 1 !important;
+}
+.ytdm-item.ytdm-in-panel {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: opacity 0.14s ease !important;
+}
+/* Lắc nhẹ kiểu chỉnh sửa bố cục màn hình chính iOS 27 khi chuột phải vào bình luận */
+.ytdm-item.ytdm-jiggle .ytdm-card {
+  transform-origin: 50% 50%;
+  animation: ytdm-ios-jiggle 0.28s ease-in-out infinite !important;
+}
+@keyframes ytdm-ios-jiggle {
+  0%   { transform: scale(1.06) rotate(-1.35deg) translate3d(-0.6px, -0.4px, 0); }
+  50%  { transform: scale(1.06) rotate(1.35deg) translate3d(0.6px, 0.4px, 0); }
+  100% { transform: scale(1.06) rotate(-1.35deg) translate3d(-0.6px, -0.4px, 0); }
+}
+
+/* ===== Hộp tùy chọn chuột phải vào bình luận — mượn shape .ytp-popup.ytp-contextmenu gốc YouTube ===== */
+.ytp-popup.ytp-contextmenu.ytdm-ctx-menu {
+  position: absolute !important;
+  right: auto !important;
+  bottom: auto !important;
+  z-index: 69 !important;
+  min-width: 224px !important;
+  max-width: min(340px, 78vw) !important;
+  width: auto !important;
+  height: auto !important;
+  max-height: min(76%, 480px) !important;
+  padding: 6px 0 8px !important;
+  box-sizing: border-box !important;
+  border-radius: 12px;
+  background: rgba(28, 28, 28, 0.92);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.48);
+  color: #fff;
+  font-family: "Roboto", "Segoe UI", "Noto Sans", "Noto Sans JP", Arial, sans-serif;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+  transform-origin: top left;
+}
+.html5-video-player:not(.yt-lg-active) .ytp-popup.ytp-contextmenu.ytdm-ctx-menu {
+  opacity: 0;
+  transform: translate3d(0, -8px, 0) scale(0.92);
+  transition:
+    opacity 0.20s cubic-bezier(0.12, 1, 0.22, 1),
+    transform 0.30s cubic-bezier(0.12, 1, 0.22, 1);
+}
+.html5-video-player:not(.yt-lg-active) .ytp-popup.ytp-contextmenu.ytdm-ctx-menu.is-open {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+.html5-video-player.yt-lg-active .ytp-popup.ytp-contextmenu.ytdm-ctx-menu {
+  opacity: 1;
+  border-radius: 18px;
+  transition: none !important;
+}
+.ytdm-ctx-menu .ytp-panel-menu {
+  padding: 0 !important;
+  min-width: 0 !important;
+}
+.ytdm-ctx-header {
+  padding: 8px 14px 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+.ytdm-ctx-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  margin-bottom: 5px;
+}
+.ytdm-ctx-meta .ytdm-badge {
+  width: 13px !important;
+  height: 13px !important;
+  margin-left: -2px !important;
+  flex: none;
+}
+.ytdm-ctx-text {
+  font-size: 13px;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.9);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 120px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  user-select: text;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
+}
+.ytdm-ctx-media,
+.ytdm-rp-parent-media,
+.ytdm-reply-media {
+  display: block;
+  max-width: 100%;
+  max-height: 145px;
+  width: auto;
+  height: auto;
+  margin-top: 7px;
+  border-radius: 10px;
+  object-fit: contain;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+.ytdm-ctx-media[hidden],
+.ytdm-rp-parent-media[hidden] {
+  display: none !important;
+}
+.ytdm-rp-parent-media {
+  margin-top: 0;
+  margin-bottom: 9px;
+  flex: 0 0 auto;
+}
+.ytdm-ctx-media {
+  max-height: 128px;
+}
+.ytdm-ctx-item {
+  display: flex !important;
+  align-items: center !important;
+  flex: 0 0 auto;
+  height: 38px !important;
+  padding: 0 14px !important;
+  gap: 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ytdm-ctx-item .ytp-menuitem-icon {
+  width: 20px !important;
+  height: 20px !important;
+  padding: 0 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex: none;
+}
+.ytdm-ctx-item .ytp-menuitem-icon svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+.ytdm-ctx-item .ytp-menuitem-icon .ytdm-ico {
+  fill: currentColor;
+}
+.ytdm-ctx-item.is-active {
+  color: #3ea6ff !important;
+}
+.ytdm-ctx-item.is-active-heart {
+  color: #ff2d42 !important;
+}
+.ytdm-ctx-item .ytp-menuitem-label {
+  flex: 1;
+  min-width: 0;
+  padding: 0 !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13.5px !important;
+  font-weight: 500;
+}
+.ytdm-ctx-item .ytp-menuitem-content {
+  padding: 0 12px 0 6px !important;
+  font-size: 12.5px;
+  font-weight: 600;
+  opacity: 0.78;
+  flex: none;
+}
+
+/* Hiệu ứng quán tính nẩy bounce từng lớp (avatar → tên → chữ → ảnh/nút) khi cầm kéo / ném bình luận */
+.ytdm-item .ytdm-avatar {
+  transform: translate3d(calc(var(--ytdm-lag-x, 0px) * 0.35), calc(var(--ytdm-lag-y, 0px) * 0.35), 0);
+}
+.ytdm-item .ytdm-name,
+.ytdm-item .ytdm-badge,
+.ytdm-item .ytdm-time {
+  transform: translate3d(calc(var(--ytdm-lag-x, 0px) * 0.72), calc(var(--ytdm-lag-y, 0px) * 0.72), 0);
+}
+.ytdm-item .ytdm-text {
+  transform: translate3d(calc(var(--ytdm-lag-x, 0px) * 1.18), calc(var(--ytdm-lag-y, 0px) * 1.18), 0);
+}
+.ytdm-item .ytdm-media,
+.ytdm-item .ytdm-actions-wrap {
+  transform: translate3d(calc(var(--ytdm-lag-x, 0px) * 1.58), calc(var(--ytdm-lag-y, 0px) * 1.58), 0);
+}
+
+/* Thẻ bọc bên trong bình luận: KHÔNG có hộp nền tối (nổi trực tiếp trên video như ảnh 1),
+ * chỉ scale mượt theo đường cong exponential ease-out (ảnh 2) + Depth of Field 3D */
+.ytdm-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 0;
+  background: transparent;
+  transform-origin: 0 0;
+  transform: scale(1);
+  transition:
+    transform 0.38s cubic-bezier(0.12, 1, 0.22, 1),
+    filter 0.38s cubic-bezier(0.12, 1, 0.22, 1);
+}
+.ytdm-layer.ytdm-dof .ytdm-item.ytdm-has-dof .ytdm-card {
+  filter: blur(var(--ytdm-dof-blur, 0px));
+}
+.ytdm-item.ytdm-hovered,
+.ytdm-item.ytdm-pinned,
+.ytdm-item.ytdm-dragging {
+  --ytdm-dof-blur: 0px !important;
+}
+.ytdm-item.ytdm-hovered .ytdm-card,
+.ytdm-item.ytdm-pinned .ytdm-card {
+  transform: scale(1.07);
+  min-width: 240px;
+  max-width: min(560px, 80vw);
+}
+
+/* ===== Ghost Comment: toàn bộ trắng đen (cả avatar) + vệt sương bóng ma phía sau ===== */
+.ytdm-item.ytdm-virtual .ytdm-card {
+  filter: grayscale(1) contrast(1.08) drop-shadow(0 0 8px rgba(255, 255, 255, 0.34));
+}
+.ytdm-layer.ytdm-dof .ytdm-item.ytdm-virtual.ytdm-has-dof .ytdm-card {
+  filter: grayscale(1) contrast(1.08) blur(var(--ytdm-dof-blur, 0px)) drop-shadow(0 0 8px rgba(255, 255, 255, 0.34));
+}
+.ytdm-item.ytdm-virtual::before,
+.ytdm-item.ytdm-virtual::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+  border-radius: 999px;
+  transition: opacity 0.28s ease;
+}
+/* Dải sương ma trắng bạc kéo đuôi về phía sau (bên phải, ngược chiều bay) */
+.ytdm-item.ytdm-virtual::before {
+  left: -8%;
+  right: -48%;
+  top: 10%;
+  bottom: 4%;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(225, 232, 240, 0.16) 46%,
+    rgba(200, 210, 220, 0.06) 76%,
+    transparent 100%
+  );
+  filter: blur(12px);
+  animation: ytdm-ghost-wisp 2.4s ease-in-out infinite;
+}
+/* Vệt linh hồn mờ phụ lửng lơ phía đuôi */
+.ytdm-item.ytdm-virtual::after {
+  left: 36%;
+  right: -64%;
+  top: 28%;
+  bottom: 22%;
+  background: radial-gradient(
+    ellipse at 28% 50%,
+    rgba(255, 255, 255, 0.3) 0%,
+    rgba(215, 220, 230, 0.12) 48%,
+    transparent 100%
+  );
+  filter: blur(9px);
+  animation: ytdm-ghost-wisp-tail 1.85s ease-in-out infinite reverse;
+}
+.ytdm-item.ytdm-virtual.ytdm-pinned::before,
+.ytdm-item.ytdm-virtual.ytdm-pinned::after,
+.ytdm-item.ytdm-virtual.ytdm-in-panel::before,
+.ytdm-item.ytdm-virtual.ytdm-in-panel::after {
+  opacity: 0.25;
+}
+@keyframes ytdm-ghost-wisp {
+  0%, 100% { transform: translate3d(0, 0, 0) scaleY(1); opacity: 0.78; }
+  50% { transform: translate3d(10px, -3px, 0) scaleY(1.16); opacity: 1; }
+}
+@keyframes ytdm-ghost-wisp-tail {
+  0%, 100% { transform: translate3d(0, 1px, 0) scaleX(0.92); opacity: 0.52; }
+  50% { transform: translate3d(16px, -4px, 0) scaleX(1.12); opacity: 0.88; }
+}
+.ytdm-flare-wrap.ytdm-flare-ghost {
+  filter: grayscale(1) brightness(1.12);
+}
+.ytdm-item.ytdm-hovered .ytdm-head,
+.ytdm-item.ytdm-pinned .ytdm-head {
+  width: 100%;
+}
+.ytdm-item.ytdm-hovered .ytdm-text,
+.ytdm-item.ytdm-pinned .ytdm-text {
+  white-space: normal;
+  word-break: break-word;
+  user-select: text;
+}
+
+/* Thời gian đăng (vd "2 tháng trước") & nút Like ở góc phải header */
+.ytdm-time {
+  font-size: calc(var(--ytdm-name) * 0.92);
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.62);
+  max-width: 0;
+  opacity: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  transition:
+    max-width 0.32s cubic-bezier(0.12, 1, 0.22, 1),
+    opacity 0.22s ease;
+}
+.ytdm-item.ytdm-hovered .ytdm-time,
+.ytdm-item.ytdm-pinned .ytdm-time {
+  max-width: 190px;
+  opacity: 1;
+}
+
+.ytdm-like-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  max-width: 0;
+  opacity: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.92);
+  font-family: inherit;
+  font-size: calc(var(--ytdm-name) * 0.88);
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  overflow: hidden;
+  pointer-events: none;
+  transition:
+    max-width 0.32s cubic-bezier(0.12, 1, 0.22, 1),
+    opacity 0.22s ease,
+    padding 0.24s ease,
+    color 0.16s ease,
+    background-color 0.16s ease,
+    transform 0.22s cubic-bezier(0.12, 1, 0.22, 1);
+}
+.ytdm-item.ytdm-hovered .ytdm-like-btn,
+.ytdm-item.ytdm-pinned .ytdm-like-btn {
+  max-width: 130px;
+  opacity: 1;
+  padding: 4px 8px;
+  margin-left: auto;
+  pointer-events: auto;
+}
+.ytdm-like-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+.ytdm-like-btn .ytdm-ico {
+  width: calc(var(--ytdm-name) * 1.15);
+  height: calc(var(--ytdm-name) * 1.15);
+  fill: currentColor;
+  flex: none;
+}
+.ytdm-like-btn .ytdm-ico-like-filled { display: none; }
+.ytdm-like-btn.is-liked {
+  color: #3ea6ff;
+}
+.ytdm-like-btn.is-liked .ytdm-ico-like { display: none; }
+.ytdm-like-btn.is-liked .ytdm-ico-like-filled { display: block; }
+.ytdm-like-btn.ytdm-like-pop,
+.ytdm-heart-btn.ytdm-like-pop {
+  animation: ytdm-like-pop 0.32s cubic-bezier(0.12, 1, 0.22, 1);
+}
+
+/* Nút Thả tim của chủ kênh (Creator Heart) trên bình luận đang bay & hộp phản hồi */
+.ytdm-heart-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 0;
+  opacity: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.88);
+  cursor: pointer;
+  overflow: hidden;
+  pointer-events: none;
+  transition:
+    max-width 0.32s cubic-bezier(0.12, 1, 0.22, 1),
+    opacity 0.22s ease,
+    padding 0.24s ease,
+    color 0.16s ease,
+    background-color 0.16s ease,
+    transform 0.22s cubic-bezier(0.12, 1, 0.22, 1);
+}
+.ytdm-item.ytdm-hovered .ytdm-heart-btn,
+.ytdm-item.ytdm-pinned .ytdm-heart-btn {
+  max-width: 44px;
+  opacity: 1;
+  padding: 4px 6px;
+  pointer-events: auto;
+}
+.ytdm-heart-btn:hover {
+  background: rgba(255, 45, 66, 0.18);
+  color: #ff4b5c;
+}
+.ytdm-heart-btn .ytdm-ico {
+  width: calc(var(--ytdm-name, 14px) * 1.12);
+  height: calc(var(--ytdm-name, 14px) * 1.12);
+  flex: none;
+}
+.ytdm-heart-btn .ytdm-ico-heart-filled { display: none; }
+.ytdm-heart-btn.is-hearted {
+  color: #ff2438;
+  filter: drop-shadow(0 0 6px rgba(255, 36, 56, 0.65));
+}
+.ytdm-heart-btn.is-hearted .ytdm-ico-heart { display: none; }
+.ytdm-heart-btn.is-hearted .ytdm-ico-heart-filled { display: block; }
+.ytdm-reply-heart {
+  max-width: 28px !important;
+  opacity: 0.88 !important;
+  padding: 3px !important;
+  pointer-events: auto !important;
+}
+.ytdm-reply-heart .ytdm-ico {
+  width: 13.5px !important;
+  height: 13.5px !important;
+}
+@keyframes ytdm-like-pop {
+  0% { transform: scale(1); }
+  38% { transform: scale(1.26); }
+  100% { transform: scale(1); }
+}
+
+/* Dòng nút hành động dưới bình luận: pill "∨ N phản hồi" + nút tròn Trả lời */
+.ytdm-actions-wrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  width: 100%;
+  margin-top: 0;
+  transition:
+    grid-template-rows 0.32s cubic-bezier(0.12, 1, 0.22, 1),
+    opacity 0.22s ease,
+    margin-top 0.32s cubic-bezier(0.12, 1, 0.22, 1);
+}
+.ytdm-item.ytdm-hovered .ytdm-actions-wrap,
+.ytdm-item.ytdm-pinned .ytdm-actions-wrap {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  margin-top: 10px;
+}
+.ytdm-actions {
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ytdm-replies-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 13px 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  background: rgba(16, 16, 20, 0.62);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: rgba(255, 255, 255, 0.95);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  text-shadow: none;
+  cursor: pointer;
+  transition: background-color 0.16s ease, transform 0.22s cubic-bezier(0.12, 1, 0.22, 1);
+}
+.ytdm-replies-btn[hidden] { display: none !important; }
+.ytdm-replies-btn:hover { background: rgba(28, 28, 34, 0.78); }
+.ytdm-replies-btn:active { transform: scale(0.95); }
+.ytdm-replies-btn .ytdm-ico-chevron {
+  width: 15px;
+  height: 15px;
+  transition: transform 0.28s cubic-bezier(0.12, 1, 0.22, 1);
+}
+.ytdm-item.ytdm-replies-open .ytdm-replies-btn .ytdm-ico-chevron {
+  transform: rotate(180deg);
+}
+
+.ytdm-reply-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 50%;
+  background: rgba(16, 16, 20, 0.62);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: rgba(255, 255, 255, 0.94);
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, transform 0.22s cubic-bezier(0.12, 1, 0.22, 1);
+}
+.ytdm-reply-btn:hover {
+  background: rgba(28, 28, 34, 0.78);
+  color: #fff;
+}
+.ytdm-reply-btn:active { transform: scale(0.92); }
+.ytdm-reply-btn .ytdm-ico-reply {
+  width: 15px;
+  height: 15px;
+}
+.ytdm-virtual-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(16, 16, 20, 0.56);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  text-shadow: none;
+  white-space: nowrap;
+}
+
+/* ===== Khối xem thêm phản hồi ở góc trên trái player — mượn shape gốc .ytp-popup.ytp-contextmenu của YouTube =====
+ *  • Không có KiraGlass: giữ đúng shape popup gốc YouTube + animation mở mượt theo curve ảnh 2
+ *  • Có KiraGlass (.yt-lg-active): tự động đồng bộ 3 kiểu kính, spring nẩy, kéo giãn & Tilt 3D */
+.ytp-popup.ytp-contextmenu.ytdm-replies-panel {
+  position: absolute !important;
+  top: 14px !important;
+  left: 14px !important;
+  right: auto !important;
+  bottom: auto !important;
+  z-index: 68 !important;
+  width: min(370px, 46vw) !important;
+  height: auto !important;
+  max-height: min(64%, 430px) !important;
+  flex-direction: column;
+  padding: 13px 15px 14px !important;
+  box-sizing: border-box !important;
+  border-radius: 12px;
+  background: rgba(28, 28, 28, 0.9);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.45);
+  color: #fff;
+  font-family: "Roboto", "Segoe UI", "Noto Sans", "Noto Sans JP", Arial, sans-serif;
+  text-shadow: 0 0 2px rgba(0, 0, 0, 0.5);
+  overflow: hidden !important;
+  pointer-events: auto;
+  transform-origin: top left;
+}
+/* Animation thuần theo đường cong ảnh 2 khi KHÔNG có KiraGlass */
+.html5-video-player:not(.yt-lg-active) .ytp-popup.ytp-contextmenu.ytdm-replies-panel {
+  opacity: 0;
+  transform: translate3d(0, -10px, 0) scale(0.92);
+  transition:
+    opacity 0.24s cubic-bezier(0.12, 1, 0.22, 1),
+    transform 0.36s cubic-bezier(0.12, 1, 0.22, 1);
+}
+.html5-video-player:not(.yt-lg-active) .ytp-popup.ytp-contextmenu.ytdm-replies-panel.is-open {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+/* Khi có KiraGlass: tắt CSS transition để KiraGlass toàn quyền điều khiển spring + kéo giãn + Tilt 3D */
+.html5-video-player.yt-lg-active .ytp-popup.ytp-contextmenu.ytdm-replies-panel {
+  opacity: 1;
+  border-radius: 18px;
+  transition: none !important;
+}
+
+/* Câu trả lời đầu tiên đáp ngay cạnh dưới bình luận gốc (khi trước đó chưa có ai trả lời) */
+.ytdm-inline-replies {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 7px;
+  padding-left: 12px;
+  border-left: 2px solid rgba(255, 255, 255, 0.32);
+  max-width: min(460px, 72vw);
+}
+.ytdm-inline-reply-row .ytdm-reply-name,
+.ytdm-inline-reply-row .ytdm-reply-text {
+  text-shadow:
+    0 0 1px rgba(0, 0, 0, 0.95),
+    0 0 3px rgba(0, 0, 0, 0.75),
+    1px 1px 2px rgba(0, 0, 0, 0.9);
+}
+
+/* Animation mở bung chỗ trống cho câu trả lời mới:
+ *  • Có KiraGlass: mở bung có độ nảy spring mượt
+ *  • Không có KiraGlass: mở bung thuần theo curve ảnh 2 */
+.ytdm-reply-slot {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows 0.38s cubic-bezier(0.12, 1, 0.22, 1),
+    opacity 0.24s ease;
+}
+.html5-video-player.yt-lg-active .ytdm-reply-slot {
+  transition:
+    grid-template-rows 0.48s cubic-bezier(0.22, 1.24, 0.36, 1),
+    opacity 0.24s ease;
+}
+.ytdm-reply-slot.is-entering {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+.ytdm-reply-slot-inner {
+  overflow: hidden;
+  padding: 4px 4px 4px 10px;
+  margin: -4px -4px -4px -10px;
+}
+.ytdm-rp-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.ytdm-rp-parent {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+.ytdm-rp-author {
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ytdm-rp-close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+.ytdm-rp-close:hover {
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+.ytdm-rp-parent-text {
+  font-size: 13px;
+  line-height: 1.42;
+  color: rgba(255, 255, 255, 0.88);
+  padding-bottom: 9px;
+  margin-bottom: 9px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  flex: 0 0 auto;
+  max-height: 150px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
+}
+.ytdm-replies-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 4px 4px 10px;
+  margin-left: -10px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+}
+.ytdm-replies-list::-webkit-scrollbar { width: 4px; }
+.ytdm-replies-list::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+}
+.ytdm-reply-row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+/* Trả lời ảo (Ghost Reply): trắng đen cả avatar + hào quang bạc tỏa mềm (không bị cắt cạnh chữ nhật) */
+.ytdm-reply-row.ytdm-reply-virtual {
+  filter: grayscale(1) contrast(1.06);
+}
+.ytdm-reply-row.ytdm-reply-virtual .ytdm-reply-avatar {
+  box-shadow: 0 0 7px rgba(255, 255, 255, 0.42);
+}
+.ytdm-reply-row.ytdm-reply-virtual .ytdm-reply-name,
+.ytdm-reply-row.ytdm-reply-virtual .ytdm-reply-text {
+  text-shadow:
+    0 0 10px rgba(255, 255, 255, 0.36),
+    0 0 2px rgba(0, 0, 0, 0.85);
+}
+.ytdm-reply-ghost-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  padding: 1px 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.88);
+}
+.ytdm-ico-ghost-mini {
+  width: 12px;
+  height: 12px;
+  display: block;
+}
+.ytdm-reply-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
+  margin-top: 1px;
+  background: rgba(255, 255, 255, 0.15);
+}
+.ytdm-reply-body {
+  flex: 1;
+  min-width: 0;
+}
+.ytdm-reply-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+  min-width: 0;
+}
+.ytdm-reply-head .ytdm-badge,
+.ytdm-rp-parent .ytdm-badge {
+  width: 13px !important;
+  height: 13px !important;
+  margin-left: -2px !important;
+  flex: none;
+}
+.ytdm-reply-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.94);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex-shrink: 1;
+}
+.ytdm-reply-time {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.56);
+  white-space: nowrap;
+}
+.ytdm-reply-like {
+  max-width: 90px !important;
+  opacity: 0.85 !important;
+  padding: 2px 5px !important;
+  pointer-events: auto !important;
+  font-size: 11.5px !important;
+}
+.ytdm-reply-like .ytdm-ico {
+  width: 13px !important;
+  height: 13px !important;
+}
+.ytdm-reply-mini-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, transform 0.18s cubic-bezier(0.12, 1, 0.22, 1);
+}
+.ytdm-reply-mini-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.ytdm-reply-mini-btn:active {
+  transform: scale(0.9);
+}
+.ytdm-reply-mini-btn .ytdm-ico-reply {
+  width: 13px;
+  height: 13px;
+}
+.ytdm-rp-like-btn {
+  margin-left: auto !important;
+}
+.ytdm-rp-reply-btn {
+  margin-left: 0;
+}
+.ytdm-reply-text {
+  font-size: 13.5px;
+  font-weight: 400;
+  line-height: 1.38;
+  color: rgba(255, 255, 255, 0.92);
+  white-space: normal;
+  word-break: break-word;
+  user-select: text;
+}
+.ytdm-replies-status {
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.62);
+  padding: 4px 2px;
+}
+.ytdm-replies-more {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 5px 12px;
+  border: 1px solid rgba(62, 166, 255, 0.28);
+  border-radius: 999px;
+  background: rgba(62, 166, 255, 0.12);
+  color: #6cc0ff;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.16s ease, transform 0.2s cubic-bezier(0.12, 1, 0.22, 1);
+}
+.ytdm-replies-more:hover { background: rgba(62, 166, 255, 0.22); }
+.ytdm-replies-more:active { transform: scale(0.96); }
 
 /* Dòng trên: avatar tròn + tên (đậm, nhỏ) */
 .ytdm-head {
@@ -82,9 +934,9 @@
 /* Huy hiệu tích xanh (Verified) & Nghệ sĩ chính thức (Official Artist) */
 .ytdm-badge {
   flex: none;
-  width: calc(var(--ytdm-name) * 0.94);
-  height: calc(var(--ytdm-name) * 0.94);
-  margin-left: calc(var(--ytdm-font) * -0.1);
+  width: calc(var(--ytdm-name, 14px) * 0.94);
+  height: calc(var(--ytdm-name, 14px) * 0.94);
+  margin-left: calc(var(--ytdm-font, 16px) * -0.1);
   fill: rgba(255, 255, 255, 0.92);
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85));
 }
@@ -317,7 +1169,33 @@
   cursor: text !important;
   pointer-events: auto !important;
   overflow: visible !important;
-  transition: width 0.15s cubic-bezier(0.22, 1, 0.36, 1) !important;
+  transform: translateX(0) scaleX(1);
+  transform-origin: right center !important;
+  transition:
+    width 0.30s cubic-bezier(0.22, 1.16, 0.36, 1),
+    min-width 0.30s cubic-bezier(0.22, 1.16, 0.36, 1),
+    max-width 0.30s cubic-bezier(0.22, 1.16, 0.36, 1),
+    padding-left 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    padding-right 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    gap 0.26s ease,
+    opacity 0.20s ease,
+    transform 0.28s cubic-bezier(0.22, 1.16, 0.36, 1) !important;
+}
+.ytdm-composer.ytp-button.ytp-chapter-title.ytdm-collapsing {
+  width: 0px !important;
+  min-width: 0px !important;
+  max-width: 0px !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+  gap: 0 !important;
+  opacity: 0 !important;
+  overflow: hidden !important;
+  pointer-events: none !important;
+  transform: translateX(14px) scaleX(0.84) !important;
+}
+.ytdm-composer.ytp-button.ytp-chapter-title.ytdm-hidden,
+.ytdm-composer[hidden] {
+  display: none !important;
 }
 /* Tắt hoàn toàn các lớp hover ::before / ::after mặc định của .ytp-button & .ytp-chapter-title
  * để không bị 2 shape tròn/viên nhộng đè lên nhau khi di chuột vào ô nhập */
@@ -478,11 +1356,15 @@
 
 /* Giữ thanh điều khiển YouTube (và canvas Liquid Glass) không bị ẩn khi người dùng đang gõ */
 .html5-video-player.ytdm-typing .ytp-chrome-bottom,
-.html5-video-player.ytdm-typing .yt-lg-canvas {
+.html5-video-player.ytdm-typing.ytp-autohide .ytp-chrome-bottom,
+.html5-video-player.ytdm-typing .yt-lg-canvas,
+.html5-video-player.ytdm-typing.ytp-autohide .yt-lg-canvas {
   opacity: 1 !important;
+  visibility: visible !important;
   pointer-events: auto !important;
 }
-.html5-video-player.ytdm-typing .yt-lg-canvas {
+.html5-video-player.ytdm-typing .yt-lg-canvas,
+.html5-video-player.ytdm-typing.ytp-autohide .yt-lg-canvas {
   pointer-events: none !important;
 }
 
@@ -499,6 +1381,37 @@
   .ytdm-composer { display: none !important; }
 }
 
+/* Chế độ hộp nhập biến thành hộp trả lời người dùng */
+.ytdm-composer.ytp-button.ytp-chapter-title.is-replying {
+  width: 265px !important;
+  max-width: 315px !important;
+}
+.ytdm-reply-cancel {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  margin-right: 2px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(62, 166, 255, 0.24);
+  color: #7cc6ff;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, transform 0.16s ease;
+}
+.ytdm-reply-cancel[hidden] { display: none !important; }
+.ytdm-reply-cancel:hover {
+  background: rgba(62, 166, 255, 0.42);
+  color: #fff;
+  transform: scale(1.08);
+}
+
 /* ===== Nút bật/tắt ===== */
 .ytdm-toggle.ytp-button {
   display: inline-flex !important;
@@ -511,21 +1424,32 @@
 .ytdm-toggle.ytdm-off .ytdm-slash { display: inline; }
 .ytdm-toggle.ytdm-off .ytdm-glyph { opacity: 0.55; }
 
-/* ===== Thông báo nhỏ ===== */
+/* ===== Thông báo trạng thái dạng phụ đề (chính giữa phía dưới, đồng bộ kính KiraGlass) ===== */
 .ytdm-toast {
   position: absolute;
-  top: 12px;
-  left: 12px;
-  z-index: 61;
-  max-width: 70%;
-  padding: 6px 12px;
-  border-radius: 8px;
-  background: rgba(15, 15, 15, 0.82);
+  bottom: 70px;
+  left: 50%;
+  z-index: 61; /* trên .yt-lg-canvas (59), ngang hàng lớp phụ đề */
+  max-width: min(76%, 640px);
+  padding: 7px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(15, 15, 18, 0.78);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
   color: #fff;
-  font: 500 13px/1.4 Roboto, "Segoe UI", Arial, sans-serif;
+  text-align: center;
+  font: 500 14.5px/1.35 "Segoe UI", "Roboto", "Noto Sans", "Noto Sans JP", Arial, sans-serif;
+  letter-spacing: 0.01em;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
   pointer-events: none;
   opacity: 0;
-  transform: translateY(-4px);
-  transition: opacity 0.25s, transform 0.25s;
+  transform: translate3d(-50%, 8px, 0) scale(0.95);
+  transition:
+    opacity 0.24s cubic-bezier(0.12, 1, 0.22, 1),
+    transform 0.34s cubic-bezier(0.12, 1, 0.22, 1);
 }
-.ytdm-toast.show { opacity: 1; transform: none; }
+.ytdm-toast.show {
+  opacity: 1;
+  transform: translate3d(-50%, 0, 0) scale(1);
+}

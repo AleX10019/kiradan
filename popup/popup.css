@@ -105,8 +105,259 @@ output { color: var(--pink); font-weight: 600; font-variant-numeric: tabular-num
 input[type=range] { width: 100%; margin: 4px 0 2px; accent-color: var(--pink); }
 .hint { margin: 0 0 4px; color: var(--muted); font-size: 11.5px; }
 
+.extra-status {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--line);
+}
+.extra-status[hidden] { display: none; }
+.extra-status-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.extra-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--blue);
+}
+.extra-status.is-loading .extra-dot {
+  background: var(--blue);
+  box-shadow: 0 0 0 0 rgba(0, 161, 214, 0.65);
+  animation: ytdmPulse 1.3s ease-out infinite;
+}
+.extra-status.is-done .extra-dot {
+  background: #52d68a;
+}
+.extra-status-text {
+  font-size: 11.5px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+.extra-status.is-done .extra-status-text {
+  color: #8ce4b2;
+}
+.extra-bar {
+  height: 3px;
+  margin-top: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+.extra-bar[hidden] { display: none; }
+.extra-bar-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--pink), var(--blue));
+  transition: width 0.2s ease-out;
+}
+@keyframes ytdmPulse {
+  0% { box-shadow: 0 0 0 0 rgba(0, 161, 214, 0.65); }
+  70% { box-shadow: 0 0 0 6px rgba(0, 161, 214, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(0, 161, 214, 0); }
+}
+
 .checks label { display: flex; gap: 8px; align-items: flex-start; font-weight: 500; padding: 3px 0; cursor: pointer; }
 .checks input { accent-color: var(--blue); margin-top: 2px; }
+
+/* Tabs (Cài đặt / Hồ sơ) */
+.tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  margin-bottom: 10px;
+  border-radius: 9px;
+  background: var(--card);
+  border: 1px solid var(--line);
+}
+.tab-btn {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.tab-btn:hover { background: rgba(255, 255, 255, 0.05); color: var(--text); }
+.tab-btn.active { background: #303038; color: #fff; }
+.tab-panel { display: none; }
+.tab-panel.active { display: block; }
+
+/* Quản lý Hồ sơ (Profiles) */
+.profiles-panel { display: flex; flex-direction: column; gap: 8px; }
+.profile-create-row { display: flex; gap: 6px; }
+.profile-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: #141417;
+  color: var(--text);
+  font: 12.5px/1 inherit;
+  outline: none;
+}
+.profile-input:focus { border-color: var(--blue); }
+.profile-save-btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 0;
+  background: var(--blue);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.profile-save-btn:hover { background: #0fb4ea; }
+
+.profile-active-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: rgba(0, 161, 214, 0.12);
+  border: 1px solid rgba(0, 161, 214, 0.35);
+}
+.profile-active-bar[hidden] { display: none; }
+.profile-active-info {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+}
+.profile-active-label { color: var(--muted); flex: none; }
+.profile-active-info strong {
+  color: #fff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profiles-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.profile-empty {
+  padding: 14px 10px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+}
+.profile-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  background: #17171a;
+  border: 1px solid var(--line);
+  transition: border-color 0.15s, background 0.15s;
+}
+.profile-card:hover { background: #1c1c21; border-color: #3d3d46; }
+.profile-card.active {
+  border-color: rgba(0, 161, 214, 0.6);
+  background: rgba(0, 161, 214, 0.1);
+}
+.profile-main { flex: 1; min-width: 0; cursor: pointer; }
+.profile-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.profile-meta {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.profile-rename-input {
+  width: 100%;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid var(--blue);
+  background: #121215;
+  color: #fff;
+  font: 600 12px/1 inherit;
+  outline: none;
+}
+.profile-actions { display: flex; gap: 4px; flex: none; }
+.profile-mini-btn {
+  padding: 3px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 6px;
+  background: #27272d;
+  border: 1px solid var(--line);
+  color: var(--text);
+}
+.profile-mini-btn:hover { background: #33333b; }
+.profile-mini-btn.accent {
+  background: var(--blue);
+  border-color: transparent;
+  color: #fff;
+}
+.profile-mini-btn.accent:hover { background: #0fb4ea; }
+.profile-mini-btn.danger { color: #ff7a88; }
+.profile-mini-btn.danger.confirming {
+  background: #d93b4c;
+  border-color: transparent;
+  color: #fff;
+}
+
+.profile-io-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 2px;
+}
+.profile-io-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: #25252b;
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.profile-io-btn:hover { background: #303038; }
+.profile-feedback {
+  min-height: 15px;
+  font-size: 11.5px;
+  color: #6ee0a0;
+}
+.profile-feedback.is-err { color: #ff7a88; }
 
 /* Cập nhật GitHub */
 .update-card { padding: 8px 12px; }

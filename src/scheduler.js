@@ -63,11 +63,18 @@ function ytdmSpreadOrder(list) {
 
 const YTDM_TS_RE = /(^|[^\d:])(?:(\d{1,2}):)?(\d{1,2}):([0-5]\d)(?![\d:])/g;
 
+function ytdmNormalizeDigits(str) {
+  return String(str || '')
+    .replace(/[\uFF10-\uFF19]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFF10 + 48))
+    .replace(/\uFF1A/g, ':');
+}
+
 function ytdmExtractTimestamps(text) {
+  const norm = ytdmNormalizeDigits(text);
   const out = [];
   YTDM_TS_RE.lastIndex = 0;
   let m;
-  while ((m = YTDM_TS_RE.exec(text))) {
+  while ((m = YTDM_TS_RE.exec(norm))) {
     const h = m[2] ? +m[2] : 0;
     const mi = +m[3];
     const s = +m[4];
@@ -129,15 +136,17 @@ class YtdmScheduleBuilder {
   }
 
   /* Thêm các bình luận mới (phần chưa xử lý của mảng `comments`).
-   * Bình luận có mốc thời gian được thêm trực tiếp vào đúng khoảnh khắc (cả ở pha chính & pha tải phụ
-   * +2000 bình luận) để tạo sóng highlight phủ khắp video; bình luận thường phủ đều các ô còn trống. */
-  add(comments, now = 0) {
+   * - Pha chính (extraOnly = false): xếp cả bình luận mốc thời gian lẫn bình luận thường cho đủ mật độ N.
+   * - Pha tải phụ nền (extraOnly = true): ưu tiên gom tối đa bình luận mốc thời gian (và bình luận được
+   *   chủ kênh tim / bình luận chủ kênh) để trộn lẫn vào dòng chạy tạo cao trào highlight khắp video. */
+  add(comments, now = 0, extraOnly = false) {
     const batch = comments.slice(this.consumed);
     this.consumed = comments.length;
     if (!batch.length) return 0;
     const o = this.opts;
     const timed = [];
     const untimed = [];
+    const specialExtra = [];
 
     for (const c of batch) {
       const text = ytdmCleanText(c.text, o.maxChars);
@@ -147,13 +156,15 @@ class YtdmScheduleBuilder {
       if (this.seenText.has(key)) continue;
       this.seenText.add(key);
 
-      let ts = (c.timestamps && c.timestamps.length) ? c.timestamps : ytdmExtractTimestamps(c.text || '');
-      ts = ts.filter((t) => t >= 0 && t < this.duration - 1);
-      if (o.useTimestamps && ts.length >= 3) continue; // danh sách timeline → bỏ
+      let ts = (c.timestamps && c.timestamps.length) ? c.timestamps.slice() : [];
+      if (!ts.length) ts = ytdmExtractTimestamps(c.text || '');
+      ts = ts.filter((t) => Number.isFinite(t) && t >= 0 && t < this.duration - 1);
+      if (o.useTimestamps && ts.length >= 6) continue; // danh sách tracklist quá dài → bỏ
 
       const item = {
         id: c.id,
         text,
+        fullText: String(c.text || '').normalize('NFC').trim() || text,
         image,
         author: c.author,
         avatar: c.avatar,
@@ -162,12 +173,26 @@ class YtdmScheduleBuilder {
         isVerified: !!c.isVerified,
         isArtist: !!c.isArtist,
         likes: c.likes || 0,
+        isLiked: !!c.isLiked,
+        likeAction: c.likeAction || null,
+        unlikeAction: c.unlikeAction || null,
+        heartAction: c.heartAction || null,
+        unheartAction: c.unheartAction || null,
+        canHeart: !!c.canHeart,
+        publishedTime: c.publishedTime || '',
+        replyCount: Number(c.replyCount) || 0,
+        repliesToken: c.repliesToken || null,
+        replyCreateParams: c.replyCreateParams || null,
+        reportEndpoint: c.reportEndpoint || null,
+        links: Array.isArray(c.links) ? c.links.slice() : [],
         time: 0,
       };
       if (o.useTimestamps && ts.length >= 1) {
         item.time = Math.max(0.3, ts[0] + 0.4);
         item.timed = true;
         timed.push(item);
+      } else if (extraOnly && (item.isHearted || item.isCreator || item.image)) {
+        specialExtra.push(item);
       } else {
         untimed.push(item);
       }
@@ -195,6 +220,21 @@ class YtdmScheduleBuilder {
       this.timedCount++;
       this.items.push(it);
       added++;
+    }
+
+    // Pha tải phụ nền: trộn thêm các bình luận đặc biệt (được tim / chủ kênh / ảnh GIF) vào dòng chạy
+    if (extraOnly && specialExtra.length) {
+      const capSpecial = Math.max(4, Math.min(24, Math.round(this.N * 0.2)));
+      if (!this._specialExtraCount) this._specialExtraCount = 0;
+      const soon = now + 1.2;
+      for (const it of specialExtra) {
+        if (this._specialExtraCount >= capSpecial) break;
+        const remain = Math.max(1, this.end - Math.max(this.start, soon));
+        it.time = Math.min(this.end - 0.5, Math.max(this.start, soon) + this.rng() * remain);
+        this.items.push(it);
+        this._specialExtraCount++;
+        added++;
+      }
     }
 
     if (untimed.length && this.filledSlots < this.N) {

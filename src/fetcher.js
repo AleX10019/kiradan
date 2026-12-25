@@ -21,7 +21,7 @@ function ytdmSleep(ms, signal) {
 }
 
 /* Hỏi bridge.js (MAIN world). */
-function ytdmBridge(type, timeout = 1500) {
+function ytdmBridge(type, timeout = 1500, data = null) {
   return new Promise((resolve) => {
     const id = Math.random().toString(36).slice(2) + Date.now().toString(36);
     const onMsg = (e) => {
@@ -35,7 +35,7 @@ function ytdmBridge(type, timeout = 1500) {
       resolve(null);
     }, timeout);
     window.addEventListener('message', onMsg);
-    window.postMessage({ __ytdm: 'req', id, type }, '*');
+    window.postMessage({ __ytdm: 'req', id, type, data }, '*');
   });
 }
 
@@ -115,10 +115,18 @@ function ytdmParseCount(s) {
 function ytdmTimestampsFromRuns(runs, videoId) {
   const out = [];
   for (const r of runs || []) {
-    const we = (r && r.onTap && r.onTap.innertubeCommand && r.onTap.innertubeCommand.watchEndpoint)
+    const cmd = r && r.onTap && r.onTap.innertubeCommand;
+    const we = (cmd && cmd.watchEndpoint)
       || (r && r.navigationEndpoint && r.navigationEndpoint.watchEndpoint);
-    if (we && typeof we.startTimeSeconds === 'number' && (!we.videoId || we.videoId === videoId)) {
-      out.push(we.startTimeSeconds);
+    if (we && we.startTimeSeconds != null && (!we.videoId || we.videoId === videoId)) {
+      const sec = Number(we.startTimeSeconds);
+      if (Number.isFinite(sec) && sec >= 0) out.push(sec);
+      continue;
+    }
+    const seek = cmd && cmd.seekToVideoTimestampCommand;
+    if (seek && seek.offsetFromVideoStartMilliseconds != null) {
+      const sec = Number(seek.offsetFromVideoStartMilliseconds) / 1000;
+      if (Number.isFinite(sec) && sec >= 0) out.push(sec);
     }
   }
   return out;
@@ -179,6 +187,40 @@ function ytdmExtractImage(...roots) {
   return { url, w: best.w, h: best.h };
 }
 
+function ytdmExtractLinks(text, commandRuns) {
+  const out = [];
+  const seen = new Set();
+  const push = (raw) => {
+    if (!raw || typeof raw !== 'string') return;
+    let u = raw.trim().replace(/[),.;!?]+$/, '');
+    if (!/^https?:\/\//i.test(u)) return;
+    if (seen.has(u)) return;
+    seen.add(u);
+    out.push(u);
+  };
+  for (const r of commandRuns || []) {
+    const cmd = r && r.onTap && r.onTap.innertubeCommand;
+    const ue = (cmd && cmd.urlEndpoint) || (r && r.navigationEndpoint && r.navigationEndpoint.urlEndpoint);
+    if (ue && ue.url) {
+      let url = ue.url;
+      // Giải mã link redirect của YouTube (/redirect?...&q=https%3A%2F%2F...)
+      try {
+        const parsed = new URL(url, 'https://www.youtube.com');
+        if (parsed.pathname === '/redirect' && parsed.searchParams.get('q')) {
+          url = parsed.searchParams.get('q');
+        }
+      } catch (_) { /* ignore */ }
+      push(url);
+    }
+  }
+  const re = /https?:\/\/[^\s<>"'`]+/gi;
+  let m;
+  while ((m = re.exec(String(text || '')))) {
+    push(m[0]);
+  }
+  return out;
+}
+
 /* Định dạng mới: commentEntityPayload trong frameworkUpdates. */
 function ytdmFromEntity(p, videoId, ...extras) {
   const props = p.properties || {};
@@ -186,20 +228,77 @@ function ytdmFromEntity(p, videoId, ...extras) {
   const author = p.author || {};
   const toolbar = p.toolbar || {};
   const text = content.content || '';
-  const image = ytdmExtractImage(p, ...extras);
+  // Chỉ quét ảnh trên payload chính & viewModel (bỏ qua toolbar/surface payload rất lớn để không nghẽn main thread)
+  const mediaRoots = [p];
+  for (const ex of extras) {
+    if (!ex || typeof ex !== 'object') continue;
+    if (ex.engagementToolbarStateEntityPayload || ex.engagementToolbarSurfaceEntityPayload) continue;
+    mediaRoots.push(ex);
+  }
+  const image = ytdmExtractImage(...mediaRoots);
   if (!text && !image) return null;
   const avatarSrc = p.avatar && p.avatar.image && p.avatar.image.sources && p.avatar.image.sources[0];
 
   let isHearted = false;
+  let isLiked = false;
+  let likeAction = null;
+  let unlikeAction = null;
+  let heartAction = null;
+  let unheartAction = null;
+  let replyCreateParams = null;
+  let reportEndpoint = null;
+
   for (const ex of extras) {
-    const ts = ex && (ex.engagementToolbarStateEntityPayload || ex);
-    if (ts && typeof ts.heartState === 'string' && ts.heartState === 'TOOLBAR_HEART_STATE_HEARTED') {
+    if (!ex || typeof ex !== 'object') continue;
+    const ts = ex.engagementToolbarStateEntityPayload;
+    if (ts) {
+      if (ts.heartState === 'TOOLBAR_HEART_STATE_HEARTED') isHearted = true;
+      if (ts.likeState === 'TOOLBAR_LIKE_STATE_LIKED') isLiked = true;
+    } else if (ex.heartState === 'TOOLBAR_HEART_STATE_HEARTED') {
       isHearted = true;
-      break;
+    }
+    if (ex.likeState === 'TOOLBAR_LIKE_STATE_LIKED') {
+      isLiked = true;
+    }
+
+    const surf = ex.engagementToolbarSurfaceEntityPayload || ex.commentSurfaceEntityPayload;
+    if (surf && typeof surf === 'object') {
+      if (!likeAction && surf.likeCommand) {
+        const ic = surf.likeCommand.innertubeCommand;
+        likeAction = (ic && ic.performCommentActionEndpoint && ic.performCommentActionEndpoint.action) || null;
+      }
+      if (!unlikeAction && surf.unlikeCommand) {
+        const ic = surf.unlikeCommand.innertubeCommand;
+        unlikeAction = (ic && ic.performCommentActionEndpoint && ic.performCommentActionEndpoint.action) || null;
+      }
+      if (!heartAction && surf.heartCommand) {
+        const ic = surf.heartCommand.innertubeCommand;
+        heartAction = (ic && ic.performCommentActionEndpoint && ic.performCommentActionEndpoint.action) || null;
+      }
+      if (!unheartAction && surf.unheartCommand) {
+        const ic = surf.unheartCommand.innertubeCommand;
+        unheartAction = (ic && ic.performCommentActionEndpoint && ic.performCommentActionEndpoint.action) || null;
+      }
+      if (!replyCreateParams && surf.replyCommand) {
+        const rp = ytdmFindKey(surf.replyCommand, 'createReplyParams');
+        if (typeof rp === 'string' && rp) replyCreateParams = rp;
+      }
+      if (!reportEndpoint && surf.menuCommand) {
+        const rep = ytdmFindKey(surf.menuCommand, 'getReportFormEndpoint');
+        if (rep && rep.params) reportEndpoint = { getReportFormEndpoint: rep };
+      }
+    }
+    if (!reportEndpoint && ex.actionMenu) {
+      const rep = ytdmFindKey(ex.actionMenu, 'getReportFormEndpoint');
+      if (rep && rep.params) reportEndpoint = { getReportFormEndpoint: rep };
     }
   }
   const isArtist = !!author.isArtist;
   const isVerified = !!author.isVerified;
+  const rawLikes = isLiked
+    ? (toolbar.likeCountLiked || toolbar.likeCountNotliked || '')
+    : (toolbar.likeCountNotliked || toolbar.likeCountLiked || '');
+  const replyCount = ytdmParseCount(toolbar.replyCount || '');
 
   return {
     id: props.commentId || p.key || text || (image && image.url),
@@ -207,7 +306,19 @@ function ytdmFromEntity(p, videoId, ...extras) {
     image,
     author: author.displayName || '',
     avatar: author.avatarThumbnailUrl || (avatarSrc && avatarSrc.url) || '',
-    likes: ytdmParseCount(toolbar.likeCountNotliked || ''),
+    likes: ytdmParseCount(rawLikes),
+    isLiked,
+    likeAction,
+    unlikeAction,
+    heartAction,
+    unheartAction,
+    canHeart: Boolean(heartAction || unheartAction),
+    publishedTime: props.publishedTime || '',
+    replyCount,
+    repliesToken: null,
+    replyCreateParams,
+    reportEndpoint,
+    links: ytdmExtractLinks(text, content.commandRuns),
     isCreator: !!author.isCreator,
     isHearted,
     isVerified,
@@ -224,11 +335,24 @@ function ytdmFromRenderer(r, videoId) {
   if (!text && !image) return null;
   const thumbs = (r.authorThumbnail && r.authorThumbnail.thumbnails) || [];
   const vc = r.voteCount || {};
+  const pt = r.publishedTimeText || {};
+  const publishedTime = pt.simpleText || (pt.runs || []).map((x) => x.text).join('');
 
-  const heartR = r.actionButtons && r.actionButtons.commentActionButtonsRenderer
-    && r.actionButtons.commentActionButtonsRenderer.creatorHeart
-    && r.actionButtons.commentActionButtonsRenderer.creatorHeart.creatorHeartRenderer;
+  const actions = r.actionButtons && r.actionButtons.commentActionButtonsRenderer;
+  const heartR = actions && actions.creatorHeart && actions.creatorHeart.creatorHeartRenderer;
   const isHearted = !!(heartR && heartR.isHearted);
+  const heartAction = (heartR && heartR.heartEndpoint && heartR.heartEndpoint.performCommentActionEndpoint && heartR.heartEndpoint.performCommentActionEndpoint.action) || null;
+  const unheartAction = (heartR && heartR.unheartEndpoint && heartR.unheartEndpoint.performCommentActionEndpoint && heartR.unheartEndpoint.performCommentActionEndpoint.action) || null;
+  const likeBtn = actions && actions.likeButton && actions.likeButton.toggleButtonRenderer;
+  const likeAction = likeBtn && likeBtn.defaultServiceEndpoint
+    && likeBtn.defaultServiceEndpoint.performCommentActionEndpoint
+    && likeBtn.defaultServiceEndpoint.performCommentActionEndpoint.action || null;
+  const unlikeAction = likeBtn && likeBtn.toggledServiceEndpoint
+    && likeBtn.toggledServiceEndpoint.performCommentActionEndpoint
+    && likeBtn.toggledServiceEndpoint.performCommentActionEndpoint.action || null;
+  const replyCreateParams = (actions && actions.replyButton && ytdmFindKey(actions.replyButton, 'createReplyParams')) || null;
+  const repEp = r.actionMenu ? ytdmFindKey(r.actionMenu, 'getReportFormEndpoint') : null;
+  const reportEndpoint = repEp && repEp.params ? { getReportFormEndpoint: repEp } : null;
 
   let isVerified = false;
   let isArtist = false;
@@ -251,6 +375,18 @@ function ytdmFromRenderer(r, videoId) {
     author: (r.authorText && (r.authorText.simpleText || (r.authorText.runs || []).map((x) => x.text).join(''))) || '',
     avatar: thumbs.length ? thumbs[thumbs.length - 1].url : '',
     likes: ytdmParseCount(vc.simpleText || (vc.runs || []).map((x) => x.text).join('')),
+    isLiked: !!(r.isLiked || (likeBtn && likeBtn.isToggled)),
+    likeAction,
+    unlikeAction,
+    heartAction,
+    unheartAction,
+    canHeart: Boolean(heartAction || unheartAction),
+    publishedTime,
+    replyCount: Number(r.replyCount) || 0,
+    repliesToken: null,
+    replyCreateParams: typeof replyCreateParams === 'string' ? replyCreateParams : null,
+    reportEndpoint,
+    links: ytdmExtractLinks(text, ct.runs),
     isCreator: !!r.authorIsChannelOwner,
     isHearted,
     isVerified,
@@ -316,6 +452,33 @@ function ytdmParsePage(data, videoId) {
     ...((data && data.onResponseReceivedActions) || []),
   ];
   const used = new Set();
+  const parseViewModel = (vm, extraObj) => {
+    const key = vm && vm.commentKey;
+    if (!key || !entities.has(key)) return null;
+    const entity = entities.get(key);
+    used.add(entity);
+    const extras = [vm];
+    if (extraObj) extras.push(extraObj);
+    const tsKey = (entity.properties && entity.properties.toolbarStateKey)
+      || entity.toolbarStateKey
+      || (vm && vm.toolbarStateKey);
+    if (tsKey && allEntities.has(tsKey)) extras.push(allEntities.get(tsKey));
+    const surfKey = (entity.properties && entity.properties.toolbarSurfaceKey)
+      || entity.toolbarSurfaceKey
+      || (vm && vm.toolbarSurfaceKey)
+      || (vm && vm.commentSurfaceKey);
+    if (surfKey && allEntities.has(surfKey)) extras.push(allEntities.get(surfKey));
+    if (vm) {
+      for (const vk of Object.keys(vm)) {
+        if (vk !== 'commentKey' && vk !== 'toolbarStateKey' && vk !== 'toolbarSurfaceKey' && vk.endsWith('Key')
+          && typeof vm[vk] === 'string' && allEntities.has(vm[vk])) {
+          extras.push(allEntities.get(vm[vk]));
+        }
+      }
+    }
+    return ytdmFromEntity(entity, videoId, ...extras);
+  };
+
   for (const ep of endpoints) {
     const items = (ep.reloadContinuationItemsCommand && ep.reloadContinuationItemsCommand.continuationItems)
       || (ep.appendContinuationItemsAction && ep.appendContinuationItemsAction.continuationItems)
@@ -324,28 +487,33 @@ function ytdmParsePage(data, videoId) {
       if (it.commentThreadRenderer) {
         const ctr = it.commentThreadRenderer;
         const vm = ctr.commentViewModel && ctr.commentViewModel.commentViewModel;
-        const key = vm && vm.commentKey;
         let c = null;
-        if (key && entities.has(key)) {
-          const entity = entities.get(key);
-          used.add(entity);
-          const extras = [vm];
-          const tsKey = (entity.properties && entity.properties.toolbarStateKey)
-            || entity.toolbarStateKey
-            || (vm && vm.toolbarStateKey);
-          if (tsKey && allEntities.has(tsKey)) extras.push(allEntities.get(tsKey));
-          if (vm) {
-            for (const vk of Object.keys(vm)) {
-              if (vk !== 'commentKey' && vk !== 'toolbarStateKey' && vk.endsWith('Key')
-                && typeof vm[vk] === 'string' && allEntities.has(vm[vk])) {
-                extras.push(allEntities.get(vm[vk]));
-              }
-            }
-          }
-          c = ytdmFromEntity(entity, videoId, ...extras);
+        if (vm) {
+          c = parseViewModel(vm);
         } else if (ctr.comment && ctr.comment.commentRenderer) {
           c = ytdmFromRenderer(ctr.comment.commentRenderer, videoId);
         }
+        if (c) {
+          // Lấy continuation token của danh sách phản hồi (nếu bình luận có phản hồi)
+          const repCont = ctr.replies && ytdmFindKey(ctr.replies, 'continuationCommand');
+          if (repCont && repCont.token) c.repliesToken = repCont.token;
+          if (!c.replyCount && ctr.replies && ctr.replies.commentRepliesRenderer) {
+            const vmBtn = ctr.replies.commentRepliesRenderer.viewReplies;
+            const txt = vmBtn && (ytdmFindKey(vmBtn, 'simpleText') || ytdmFindKey(vmBtn, 'title'));
+            if (txt) {
+              const parsed = ytdmParseCount(txt);
+              if (parsed > 0) c.replyCount = parsed;
+            }
+          }
+          if (!c.replyCount && c.repliesToken) c.replyCount = 1;
+          comments.push(c);
+        }
+      } else if (it.commentViewModel) {
+        // Phản hồi (reply) trong trang continuation trả trực tiếp commentViewModel
+        const c = parseViewModel(it.commentViewModel);
+        if (c) comments.push(c);
+      } else if (it.commentRenderer) {
+        const c = ytdmFromRenderer(it.commentRenderer, videoId);
         if (c) comments.push(c);
       } else if (it.continuationItemRenderer) {
         const cmd = ytdmFindKey(it.continuationItemRenderer, 'continuationCommand');
@@ -483,11 +651,21 @@ class YtdmCommentStore {
   }
 
   /* Tải cho tới khi có ít nhất `target` bình luận (hoặc hết bình luận). */
-  async fetchUntil(target, signal, onProgress, delayMs = 150) {
+  async fetchUntil(target, signal, onProgress, delayMs = 150, tolerateErrors = false) {
     await this._ensureStarted(signal);
     let pages = 0;
+    let consecutiveErrs = 0;
     while (!this.exhausted && this.items.length < target && pages < YTDM_MAX_PAGES_PER_CALL) {
-      const data = await this._call({ continuation: this.token }, signal);
+      let data;
+      try {
+        data = await this._call({ continuation: this.token }, signal);
+        consecutiveErrs = 0;
+      } catch (err) {
+        if (err && err.name === 'AbortError') throw err;
+        if (!tolerateErrors || ++consecutiveErrs >= 3) throw err;
+        await ytdmSleep(900 * consecutiveErrs, signal);
+        continue;
+      }
       this._absorbPage(data);
       pages++;
       if (onProgress && onProgress(this.items.length, target) === false) break;
@@ -532,6 +710,98 @@ class YtdmCommentStore {
     }
 
     // Trích tên hiển thị (@handle) & avatar thật từ bình luận vừa được YouTube tạo
+    let author = this.userAuthor;
+    let avatar = this.userAvatar;
+    let commentId = null;
+    const entity = ytdmFindKey(res, 'commentEntityPayload');
+    if (entity) {
+      const parsed = ytdmFromEntity(entity, this.videoId);
+      if (parsed) {
+        if (parsed.author) author = parsed.author;
+        if (parsed.avatar) avatar = parsed.avatar;
+        commentId = parsed.id;
+      }
+    } else {
+      const cr = ytdmFindKey(res, 'commentRenderer');
+      if (cr) {
+        const parsed = ytdmFromRenderer(cr, this.videoId);
+        if (parsed) {
+          if (parsed.author) author = parsed.author;
+          if (parsed.avatar) avatar = parsed.avatar;
+          commentId = parsed.id;
+        }
+      }
+    }
+    if (author) this.userAuthor = author;
+    if (avatar) this.userAvatar = avatar;
+    return { ok: true, author, avatar, commentId };
+  }
+
+  /* Thích / bỏ thích bình luận thật qua /youtubei/v1/comment/perform_comment_action. */
+  async toggleLike(comment, wantLike, signal) {
+    await this._init();
+    const auth = await ytdmAuthHeader();
+    if (!auth) return { ok: false, reasonKey: 'errNotLoggedIn' };
+    const action = wantLike ? comment.likeAction : comment.unlikeAction;
+    if (!action) return { ok: false, reasonKey: 'errNoPermission' };
+    const res = await this._call(
+      { actions: [action] },
+      signal,
+      '/youtubei/v1/comment/perform_comment_action',
+      true,
+    );
+    const results = (res && res.actionResults) || [];
+    const failed = results.find((r) => r && r.status && r.status !== 'STATUS_SUCCEEDED');
+    if (failed) return { ok: false, reasonKey: 'errRejected' };
+    return { ok: true };
+  }
+
+  /* Thả tim / bỏ tim của chủ kênh (Creator Heart) qua /youtubei/v1/comment/perform_comment_action. */
+  async toggleHeart(comment, wantHeart, signal) {
+    await this._init();
+    const auth = await ytdmAuthHeader();
+    if (!auth) return { ok: false, reasonKey: 'errNotLoggedIn' };
+    const action = wantHeart ? comment.heartAction : comment.unheartAction;
+    if (!action) return { ok: false, reasonKey: 'errNoPermission' };
+    const res = await this._call(
+      { actions: [action] },
+      signal,
+      '/youtubei/v1/comment/perform_comment_action',
+      true,
+    );
+    const results = (res && res.actionResults) || [];
+    const failed = results.find((r) => r && r.status && r.status !== 'STATUS_SUCCEEDED');
+    if (failed) return { ok: false, reasonKey: 'errRejected' };
+    return { ok: true };
+  }
+
+  /* Tải từng trang phản hồi cho bình luận qua /youtubei/v1/next (hỗ trợ nhiều người trả lời). */
+  async fetchReplies(token, signal) {
+    await this._init();
+    if (!token) return { replies: [], next: null };
+    const data = await this._call({ continuation: token }, signal);
+    const parsed = ytdmParsePage(data, this.videoId);
+    return { replies: parsed.comments || [], next: parsed.next || null };
+  }
+
+  /* Đăng phản hồi thật cho 1 bình luận qua /youtubei/v1/comment/create_comment_reply. */
+  async postReply(createReplyParams, commentText, signal) {
+    await this._init();
+    const auth = await ytdmAuthHeader();
+    if (!auth) return { ok: false, reasonKey: 'errNotLoggedIn' };
+    if (!createReplyParams) return { ok: false, reasonKey: 'errNoPermission' };
+    const res = await this._call(
+      { commentText, createReplyParams },
+      signal,
+      '/youtubei/v1/comment/create_comment_reply',
+      true,
+    );
+    const status = res && res.actionResult && res.actionResult.status;
+    if (status && status !== 'STATUS_SUCCEEDED') {
+      const feedback = res.actionResult.feedbackText;
+      const msg = feedback && (feedback.simpleText || (feedback.runs || []).map((x) => x.text).join(''));
+      return msg ? { ok: false, reason: msg } : { ok: false, reasonKey: 'errRejected' };
+    }
     let author = this.userAuthor;
     let avatar = this.userAvatar;
     let commentId = null;

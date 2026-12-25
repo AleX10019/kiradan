@@ -19,7 +19,7 @@
 
   window.addEventListener('message', (e) => {
     if (e.source !== window || !e.data || e.data.__ytdm !== 'req') return;
-    const { id, type } = e.data;
+    const { id, type, data } = e.data;
     let payload = null;
     try {
       if (type === 'config') {
@@ -43,6 +43,68 @@
             duration: typeof p.getDuration === 'function' ? p.getDuration() : 0,
           };
         }
+      } else if (type === 'openReportDialog') {
+        // Mượn trực tiếp hộp thoại "Báo cáo — Nội dung có vấn đề gì?" chính chủ của YouTube
+        const app = document.querySelector('ytd-app');
+        const ep = data && data.reportEndpoint;
+        let opened = false;
+
+        // Cách 1: Gọi trực tiếp command gốc của YouTube (không cần cuộn xuống mục bình luận!)
+        if (ep && ep.getReportFormEndpoint && app) {
+          const cmd = {
+            clickTrackingParams: '',
+            commandMetadata: { webCommandMetadata: { sendPost: true, apiUrl: '/youtubei/v1/flag/get_form' } },
+            getReportFormEndpoint: ep.getReportFormEndpoint,
+          };
+          try {
+            if (typeof app.resolveCommand === 'function') {
+              app.resolveCommand(cmd);
+              opened = true;
+            }
+          } catch (_) { /* ignore */ }
+          if (!opened) {
+            try {
+              app.dispatchEvent(new CustomEvent('yt-action', {
+                bubbles: true,
+                composed: true,
+                detail: { actionName: 'yt-get-report-form-action', args: [cmd], returnValue: [] },
+              }));
+              opened = true;
+            } catch (_) { /* ignore */ }
+          }
+        }
+
+        // Cách 2 (fallback): Tìm bình luận trong DOM #comments bên dưới, bấm menu 3 chấm → bấm "Báo vi phạm"
+        if (!opened && data) {
+          const wantText = String(data.text || '').trim().slice(0, 80);
+          const wantAuthor = String(data.author || '').trim().toLowerCase();
+          const nodes = document.querySelectorAll('ytd-comment-view-model, ytd-comment-renderer');
+          for (const node of nodes) {
+            const contentEl = node.querySelector('#content-text');
+            const authEl = node.querySelector('#author-text, a[href*="/@"]');
+            const nt = contentEl ? contentEl.textContent.trim() : '';
+            const na = authEl ? authEl.textContent.trim().toLowerCase() : '';
+            if (wantText && nt.includes(wantText) && (!wantAuthor || na.includes(wantAuthor))) {
+              const menuBtn = node.querySelector('#action-menu button, ytd-menu-renderer button');
+              if (menuBtn) {
+                menuBtn.click();
+                opened = true;
+                setTimeout(() => {
+                  const items = document.querySelectorAll('ytd-menu-popup-renderer ytd-menu-service-item-renderer, tp-yt-paper-listbox ytd-menu-service-item-renderer');
+                  for (const it of items) {
+                    const txt = (it.textContent || '').toLowerCase();
+                    if (/report|báo vi phạm|báo cáo|報告|举报|신고/.test(txt)) {
+                      it.click();
+                      break;
+                    }
+                  }
+                }, 140);
+                break;
+              }
+            }
+          }
+        }
+        payload = { ok: opened };
       }
       payload = payload ? JSON.parse(JSON.stringify(payload)) : null;
     } catch (_) {

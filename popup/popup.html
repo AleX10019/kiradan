@@ -2,14 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>YouTube Danmaku</title>
+  <title>KiraDan</title>
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
   <header>
     <img src="../icons/icon48.png" alt="" class="logo" />
     <div class="title">
-      <h1>YouTube Danmaku</h1>
+      <h1>KiraDan</h1>
       <p id="lbl-subtitle"></p>
     </div>
     <label class="switch" id="lbl-switch">
@@ -42,6 +42,12 @@
     </div>
   </section>
 
+  <nav class="tabs" role="tablist">
+    <button type="button" class="tab-btn active" data-tab="settings" id="lbl-tabSettings"></button>
+    <button type="button" class="tab-btn" data-tab="profiles" id="lbl-tabProfiles"></button>
+  </nav>
+
+  <div class="tab-panel active" data-panel="settings">
   <section class="group">
     <div class="row">
       <label for="density" id="lbl-density"></label>
@@ -86,6 +92,15 @@
     </div>
     <input type="range" id="extraFetchLimit" min="0" max="2000" step="100" />
     <p class="hint" id="extraFetchLimit-hint"></p>
+    <div class="extra-status" id="extraStatus" hidden>
+      <div class="extra-status-row">
+        <span class="extra-dot" id="extraStatusDot"></span>
+        <span class="extra-status-text" id="extraStatusText"></span>
+      </div>
+      <div class="extra-bar" id="extraStatusBar" hidden>
+        <div class="extra-bar-fill" id="extraStatusFill"></div>
+      </div>
+    </div>
   </section>
 
   <section class="group lang-row">
@@ -98,16 +113,55 @@
     <label><input type="checkbox" id="showName" /> <span id="lbl-showName"></span></label>
     <label><input type="checkbox" id="showMedia" /> <span id="lbl-showMedia"></span></label>
     <label><input type="checkbox" id="showShadow" /> <span id="lbl-showShadow"></span></label>
+    <label><input type="checkbox" id="depthOfField" /> <span id="lbl-depthOfField"></span></label>
+    <div id="dofBlurWrap" style="margin: 2px 0 6px 22px;">
+      <div class="row">
+        <label for="dofBlur" id="lbl-dofBlur"></label>
+        <output id="dofBlur-out"></output>
+      </div>
+      <input type="range" id="dofBlur" min="0.5" max="6" step="0.1" />
+    </div>
     <label><input type="checkbox" id="showComposer" /> <span id="lbl-showComposer"></span></label>
     <label><input type="checkbox" id="virtualComment" /> <span id="lbl-virtualComment"></span></label>
     <label><input type="checkbox" id="dimOnPost" /> <span id="lbl-dimOnPost"></span></label>
+    <label><input type="checkbox" id="soundEffects" /> <span id="lbl-soundEffects"></span></label>
     <label><input type="checkbox" id="useTimestamps" /> <span id="lbl-useTimestamps"></span></label>
   </section>
+  </div>
+
+  <div class="tab-panel" data-panel="profiles">
+    <section class="group profiles-panel">
+      <div class="profile-create-row">
+        <input type="text" id="profileNameInput" class="profile-input" maxlength="36" autocomplete="off" />
+        <button type="button" class="profile-save-btn" id="createProfileBtn"></button>
+      </div>
+
+      <div class="profile-active-bar" id="activeProfileBar" hidden>
+        <div class="profile-active-info">
+          <span class="profile-active-label" id="lbl-activeProfile"></span>
+          <strong id="activeProfileName"></strong>
+        </div>
+        <button type="button" class="profile-mini-btn accent" id="updateActiveProfileBtn"></button>
+      </div>
+
+      <div class="profiles-list" id="profilesList"></div>
+
+      <div class="profile-io-row">
+        <button type="button" class="profile-io-btn" id="exportProfilesBtn"></button>
+        <label class="profile-io-btn" for="importProfilesInput">
+          <span id="lbl-importJson"></span>
+          <input type="file" id="importProfilesInput" accept="application/json,.json" hidden />
+        </label>
+      </div>
+
+      <div class="profile-feedback" id="profileFeedback" aria-live="polite"></div>
+    </section>
+  </div>
 
   <section class="group update-card" id="updateCard">
     <div class="update-row">
       <div class="update-meta">
-        <span class="ver-badge" id="verBadge">v1.5</span>
+        <span class="ver-badge" id="verBadge">v2.0</span>
         <span class="update-text" id="updateText"></span>
       </div>
       <div class="update-btns">

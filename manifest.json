@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "KiraDan",
-  "version": "2.1",
+  "version": "2.2",
   "description": "KiraDan turns YouTube comments into flying danmaku with 3D depth parallax, timestamp highlights, GIF support, sound design, custom profiles, and real or virtual comment launching.",
   "homepage_url": "https://github.com/AleX10019/kiradan",
   "permissions": ["storage", "alarms"],

@@ -116,25 +116,106 @@
     } catch (_) { /* ignore */ }
   }
 
+  function getToastHost(p) {
+    // Toàn màn hình: đặt gọn ở góc dưới phải bên trong player
+    if (document.fullscreenElement) return { host: p, inPlayer: true };
+    // Chế độ thường / rạp chiếu phim: đặt ngay khoảng trống dưới góc phải video (phía trên cụm nút Like/Share/Lưu)
+    const above = document.querySelector('ytd-watch-metadata #above-the-fold, #above-the-fold');
+    if (above) {
+      if (getComputedStyle(above).position === 'static') {
+        above.style.position = 'relative';
+      }
+      return { host: above, inPlayer: false };
+    }
+    return { host: p, inPlayer: true };
+  }
+
+  function renderToastContent(el, text, isUpdate) {
+    const str = String(text || '');
+    // Tách phần chữ và phần số (vd: "198/1195", "240") để giữ chữ đứng yên và cho con số phát sáng liên tục khi đang cập nhật
+    const numMatch = str.match(/^(.*?)(\d[\d.,/]*)(.*)$/);
+    const prefix = numMatch ? numMatch[1] : str;
+    const numStr = numMatch ? numMatch[2] : '';
+    const suffix = numMatch ? numMatch[3] : '';
+
+    if (isUpdate && numStr && el.dataset.ytdmPrefix === prefix && el.dataset.ytdmSuffix === suffix) {
+      const numEl = el.querySelector('.ytdm-toast-num');
+      if (numEl) {
+        if (numEl.textContent !== numStr) {
+          numEl.textContent = numStr;
+        }
+        numEl.classList.add('is-glowing');
+        return;
+      }
+    }
+
+    el.dataset.ytdmPrefix = prefix;
+    el.dataset.ytdmSuffix = suffix;
+    el.textContent = '';
+
+    // Tách từng cụm từ để chạy hiệu ứng mờ dần trượt loạt từ phải sang trái
+    const buildParts = [];
+    if (prefix) {
+      const words = prefix.match(/\S+\s*/g) || [prefix];
+      for (const w of words) buildParts.push({ text: w, isNum: false });
+    }
+    if (numStr) {
+      buildParts.push({ text: numStr, isNum: true });
+    }
+    if (suffix) {
+      const words = suffix.match(/\s*\S+\s*/g) || [suffix];
+      for (const w of words) buildParts.push({ text: w, isNum: false });
+    }
+
+    const total = buildParts.length;
+    for (let i = 0; i < total; i++) {
+      const part = buildParts[i];
+      const sp = document.createElement('span');
+      sp.className = part.isNum ? 'ytdm-toast-tok ytdm-toast-num' : 'ytdm-toast-tok';
+      if (part.isNum && numStr.includes('/')) {
+        sp.classList.add('is-glowing');
+      }
+      // Trượt loạt từ phải sang trái: phần tử bên phải vào trước, nối đuôi sang trái mỗi 28ms
+      const delayMs = Math.min(220, (total - 1 - i) * 28);
+      sp.style.setProperty('--ytdm-tok-delay', `${delayMs}ms`);
+      sp.textContent = part.text;
+      el.appendChild(sp);
+    }
+  }
+
   function toast(msg, ms = 2500, isBackground = false) {
     if (isBackground && Date.now() < toastHoldUntil) return;
     const p = getPlayer();
     if (!p) return;
-    if (!toastEl || !p.contains(toastEl)) {
+    const { host, inPlayer } = getToastHost(p);
+    if (!host) return;
+    if (!toastEl || toastEl.parentElement !== host) {
+      if (toastEl && toastEl.parentElement) toastEl.remove();
       toastEl = document.createElement('div');
       toastEl.className = 'ytdm-toast';
-      p.appendChild(toastEl);
+      host.appendChild(toastEl);
     }
-    toastEl.textContent = String(msg || '');
-    toastEl.classList.add('show');
-    notifyToastState(p, true);
+    toastEl.classList.toggle('ytdm-toast-in-player', inPlayer);
+    const wasShown = toastEl.classList.contains('show');
+    const nextText = String(msg || '');
+    renderToastContent(toastEl, nextText, wasShown);
+
+    if (!wasShown) {
+      toastEl.classList.remove('ytdm-toast-hide');
+      void toastEl.offsetWidth;
+      toastEl.classList.add('show');
+    }
+    notifyToastState(p, inPlayer);
     clearTimeout(toastTimer);
     if (!isBackground) {
       toastHoldUntil = ms > 0 ? Date.now() + ms : 0;
     }
     if (ms > 0) {
       toastTimer = setTimeout(() => {
-        if (toastEl) toastEl.classList.remove('show');
+        if (toastEl) {
+          toastEl.classList.remove('show');
+          toastEl.classList.add('ytdm-toast-hide');
+        }
         notifyToastState(getPlayer(), false);
       }, ms);
     }
@@ -142,8 +223,515 @@
   function hideToast() {
     clearTimeout(toastTimer);
     toastHoldUntil = 0;
-    if (toastEl) toastEl.classList.remove('show');
+    if (toastEl) {
+      toastEl.classList.remove('show');
+      toastEl.classList.add('ytdm-toast-hide');
+    }
     notifyToastState(getPlayer(), false);
+  }
+
+  /* ---------- "Mượn" nút Like/Dislike biến thành thanh tiến trình tải bình luận phụ + lời nhắn vui ---------- */
+  let borrowState = null;
+  let borrowDelayTimer = 0;
+  let borrowPending = null; // { phase: 'primary'|'extra', ratio: number }
+  let videoOpenTs = performance.now();
+  const BORROW_START_DELAY_MS = 3000;
+
+  function findLikeDislikeHost() {
+    const above = document.querySelector('ytd-watch-metadata #above-the-fold, #above-the-fold');
+    if (!above) return null;
+    const likeHost = above.querySelector(
+      'segmented-like-dislike-button-view-model, ytd-segmented-like-dislike-button-renderer'
+    );
+    if (!likeHost) return null;
+    return { above, likeHost };
+  }
+
+  function cleanupBorrowedLikeBarNow() {
+    if (borrowDelayTimer) {
+      clearTimeout(borrowDelayTimer);
+      borrowDelayTimer = 0;
+    }
+    borrowPending = null;
+    if (!borrowState) return;
+    const st = borrowState;
+    borrowState = null;
+    if (st.askTimer) clearTimeout(st.askTimer);
+    if (st.returnTimer) clearTimeout(st.returnTimer);
+    if (st.thanksFadeTimer) clearTimeout(st.thanksFadeTimer);
+    if (st.thanksRemoveTimer) clearTimeout(st.thanksRemoveTimer);
+    if (st.warpRemoveTimer) clearTimeout(st.warpRemoveTimer);
+    if (st.trackRaf) cancelAnimationFrame(st.trackRaf);
+    if (toastEl) toastEl.classList.remove('is-space-flight');
+    if (st.above && st.above.isConnected) {
+      st.above.classList.remove('ytdm-borrow-space');
+    }
+    if (st.likeHost && st.likeHost.isConnected) {
+      st.likeHost.classList.remove('ytdm-like-borrowed', 'ytdm-like-returned');
+    }
+    if (st.warpEl && st.warpEl.parentElement) st.warpEl.remove();
+    if (st.barEl && st.barEl.parentElement) st.barEl.remove();
+    if (st.noteEl && st.noteEl.parentElement) st.noteEl.remove();
+  }
+
+  function ensureCosmicWarpField(st) {
+    if (!st || !st.above || !st.above.isConnected) return;
+    if (toastEl) toastEl.classList.add('is-space-flight');
+    if (st.warpEl && st.warpEl.isConnected) {
+      st.warpEl.classList.remove('is-ending');
+      st.warpEl.classList.add('is-active');
+      return;
+    }
+    const field = document.createElement('div');
+    field.className = 'ytdm-warp-field';
+    field.setAttribute('aria-hidden', 'true');
+
+    const nebula = document.createElement('div');
+    nebula.className = 'ytdm-warp-nebula';
+    field.appendChild(nebula);
+
+    // 18 hạt & vệt gió ánh sáng bay từ phải sang trái theo 3 tầng chiều sâu vũ trụ
+    const specs = [
+      { y: 12, w: 38, h: 1.5, dur: 0.72, del: -0.10, op: 0.85, dot: false },
+      { y: 22, w: 24, h: 1.3, dur: 0.88, del: -0.45, op: 0.72, dot: false },
+      { y: 31, w: 46, h: 1.8, dur: 0.64, del: -0.22, op: 0.92, dot: false },
+      { y: 40, w: 28, h: 1.4, dur: 0.82, del: -0.68, op: 0.75, dot: false },
+      { y: 52, w: 34, h: 1.5, dur: 0.76, del: -0.35, op: 0.78, dot: false },
+      { y: 64, w: 22, h: 1.2, dur: 0.96, del: -0.80, op: 0.62, dot: false },
+      { y: 76, w: 30, h: 1.4, dur: 0.84, del: -0.18, op: 0.66, dot: false },
+      { y: 17, w: 18, h: 1.2, dur: 1.12, del: -0.52, op: 0.58, dot: false },
+      { y: 46, w: 42, h: 1.6, dur: 0.68, del: -0.58, op: 0.86, dot: false },
+      { y: 58, w: 26, h: 1.3, dur: 0.92, del: -0.05, op: 0.68, dot: false },
+      { y: 84, w: 20, h: 1.2, dur: 1.05, del: -0.62, op: 0.52, dot: false },
+      { y: 26, w: 3,  h: 3,   dur: 1.25, del: -0.30, op: 0.90, dot: true },
+      { y: 36, w: 2.5,h: 2.5, dur: 1.45, del: -0.88, op: 0.78, dot: true },
+      { y: 49, w: 3.2,h: 3.2, dur: 1.15, del: -0.15, op: 0.92, dot: true },
+      { y: 68, w: 2.4,h: 2.4, dur: 1.52, del: -0.72, op: 0.72, dot: true },
+      { y: 14, w: 2.6,h: 2.6, dur: 1.38, del: -0.95, op: 0.82, dot: true },
+      { y: 79, w: 2.2,h: 2.2, dur: 1.60, del: -0.40, op: 0.64, dot: true },
+      { y: 33, w: 2.8,h: 2.8, dur: 1.08, del: -0.55, op: 0.88, dot: true },
+    ];
+    for (const s of specs) {
+      const el = document.createElement('span');
+      el.className = s.dot ? 'ytdm-warp-star is-dot' : 'ytdm-warp-star';
+      el.style.setProperty('--wy', `${s.y}%`);
+      el.style.setProperty('--ww', `${s.w}px`);
+      el.style.setProperty('--wh', `${s.h}px`);
+      el.style.setProperty('--wdur', `${s.dur}s`);
+      el.style.setProperty('--wdel', `${s.del}s`);
+      el.style.setProperty('--wop', String(s.op));
+      field.appendChild(el);
+    }
+    st.above.prepend(field);
+    st.warpEl = field;
+    requestAnimationFrame(() => {
+      if (st.warpEl && st.warpEl.isConnected) st.warpEl.classList.add('is-active');
+    });
+  }
+
+  function spawnWarpFinishBurst(barEl) {
+    if (!barEl || !barEl.isConnected) return;
+    const burst = document.createElement('div');
+    burst.className = 'ytdm-warp-burst';
+    const ring = document.createElement('span');
+    ring.className = 'ytdm-warp-ring';
+    const streak = document.createElement('span');
+    streak.className = 'ytdm-warp-streak';
+    burst.append(ring, streak);
+
+    // 10 hạt sao bung tỏa 360° khi thoát bước nhảy tốc độ ánh sáng!
+    for (let i = 0; i < 10; i++) {
+      const ang = (i / 10) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
+      const dist = 20 + Math.random() * 26;
+      const dot = document.createElement('span');
+      dot.className = 'ytdm-warp-flare-dot';
+      dot.style.setProperty('--bx', `${(Math.cos(ang) * dist).toFixed(1)}px`);
+      dot.style.setProperty('--by', `${(Math.sin(ang) * dist).toFixed(1)}px`);
+      burst.appendChild(dot);
+    }
+    barEl.appendChild(burst);
+  }
+
+  function startBorrowedLikeBar(phase = 'primary', skipDelay = false) {
+    if (settings.borrowLikeBar === false) return;
+    if (borrowState && !borrowState.returning) {
+      // Đã mượn sẵn từ pha tải mật độ chính → chỉ chuyển sang pha tải bình luận phụ (bật gió sao vũ trụ + glow + lơ lửng)!
+      if (phase === 'extra') {
+        borrowState.barEl.classList.add('is-phase-extra');
+        borrowState.fillEl.style.setProperty('--ytdm-borrow-pct', '3%');
+        ensureCosmicWarpField(borrowState);
+      }
+      return;
+    }
+    // Chờ đủ 3 giây kể từ lúc bắt đầu xem video mới chạy animation mượn nút Like thành thanh tiến trình
+    if (!skipDelay) {
+      const waitLeft = BORROW_START_DELAY_MS - (performance.now() - videoOpenTs);
+      if (waitLeft > 30) {
+        if (!borrowPending) {
+          borrowPending = { phase, ratio: 0.03 };
+        } else {
+          if (phase === 'extra' && borrowPending.phase !== 'extra') {
+            borrowPending.phase = 'extra';
+            borrowPending.ratio = 0.03;
+          }
+        }
+        if (!borrowDelayTimer) {
+          borrowDelayTimer = setTimeout(() => {
+            borrowDelayTimer = 0;
+            const pend = borrowPending;
+            borrowPending = null;
+            if (!pend || settings.borrowLikeBar === false || !settings.enabled) return;
+            startBorrowedLikeBar(pend.phase, true);
+            if (pend.ratio > 0.03) updateBorrowedLikeBar(pend.ratio);
+          }, waitLeft);
+        }
+        return;
+      }
+    }
+    cleanupBorrowedLikeBarNow();
+    if (document.fullscreenElement || !settings.enabled) return;
+    const found = findLikeDislikeHost();
+    if (!found) return;
+    const { above, likeHost } = found;
+    if (getComputedStyle(above).position === 'static') {
+      above.style.position = 'relative';
+    }
+    const aboveRect = above.getBoundingClientRect();
+    const likeBtnEl = likeHost.querySelector('button, .yt-spec-button-shape-next') || likeHost;
+    const likeRect = likeHost.getBoundingClientRect();
+    const likeBtnRect = likeBtnEl.getBoundingClientRect();
+    if (aboveRect.width < 120 || likeRect.width < 40 || likeRect.height < 20) return;
+
+    const startLeft = likeRect.left - aboveRect.left;
+    const startTop = likeBtnRect.top - aboveRect.top;
+    const startW = likeRect.width;
+    const startH = likeBtnRect.height > 16 ? likeBtnRect.height : likeRect.height;
+
+    // Tạo thêm khoảng đệm trên nhẹ ở #top-row để hàng trạng thái + thanh tiến trình căn cân xứng gọn gàng
+    above.classList.add('ytdm-borrow-space');
+
+    // Khớp bề rộng gọn cân xứng với dòng chữ trạng thái phía trên (210–285px), dịch xuống cân bằng giữa chữ và nút
+    const toastW = (toastEl && toastEl.isConnected) ? toastEl.getBoundingClientRect().width : 0;
+    const targetW = Math.max(210, Math.min(285, Math.round(toastW > 140 ? toastW : startW * 1.45)));
+    const targetH = 6;
+    const targetRight = 2;
+    const targetLeft = Math.max(0, aboveRect.width - targetRight - targetW);
+    const targetTop = 31;
+
+    const barEl = document.createElement('div');
+    barEl.className = 'ytdm-borrow-bar' + (phase === 'extra' ? ' is-phase-extra' : '');
+    barEl.style.left = `${targetLeft.toFixed(1)}px`;
+    barEl.style.top = `${targetTop}px`;
+    barEl.style.width = `${targetW}px`;
+    barEl.style.height = `${targetH}px`;
+
+    const fillEl = document.createElement('div');
+    fillEl.className = 'ytdm-borrow-fill';
+    fillEl.style.setProperty('--ytdm-borrow-pct', '3%');
+
+    // 5 hạt ánh sáng tốc độ vút ngược về phía sau đầu thanh tiến trình (đuôi sao chổi)
+    const sparksWrap = document.createElement('div');
+    sparksWrap.className = 'ytdm-borrow-sparks';
+    const sparkSpecs = [
+      { sx: -30, sy0: -1, sy1: -3, sy2: -6, dur: 0.62, del: 0.0 },
+      { sx: -26, sy0: 1,  sy1: 3,  sy2: 6,  dur: 0.70, del: 0.14 },
+      { sx: -36, sy0: 0,  sy1: -1, sy2: -2, dur: 0.56, del: 0.28 },
+      { sx: -24, sy0: -2, sy1: 1,  sy2: 4,  dur: 0.66, del: 0.42 },
+      { sx: -32, sy0: 1,  sy1: -2, sy2: -4, dur: 0.60, del: 0.52 },
+    ];
+    for (const sp of sparkSpecs) {
+      const dot = document.createElement('span');
+      dot.className = 'ytdm-b-spark';
+      dot.style.setProperty('--sx', `${sp.sx}px`);
+      dot.style.setProperty('--sy0', `${sp.sy0}px`);
+      dot.style.setProperty('--sy1', `${sp.sy1}px`);
+      dot.style.setProperty('--sy2', `${sp.sy2}px`);
+      dot.style.setProperty('--sdur', `${sp.dur}s`);
+      dot.style.setProperty('--sdel', `${sp.del}s`);
+      sparksWrap.appendChild(dot);
+    }
+    fillEl.appendChild(sparksWrap);
+    barEl.appendChild(fillEl);
+    above.appendChild(barEl);
+
+    // Ẩn mượt nút Like/Dislike thật (giữ nguyên khung chiếm chỗ để nút Chia sẻ không bị nhảy lệch)
+    likeHost.classList.remove('ytdm-like-returned');
+    likeHost.classList.add('ytdm-like-borrowed');
+
+    // Hoạt ảnh nẩy FLIP: nút Like/Dislike bật vồng lên trên phải rồi thu gọn thành thanh tiến trình mảnh!
+    const midLeft = startLeft + (targetLeft - startLeft) * 0.56;
+    const midTop = Math.min(startTop, targetTop) - 10;
+    const midW = startW + (targetW - startW) * 0.55;
+    const midH = Math.max(10, startH * 0.42);
+    if (typeof barEl.animate === 'function') {
+      barEl.animate([
+        {
+          left: `${startLeft.toFixed(1)}px`,
+          top: `${startTop.toFixed(1)}px`,
+          width: `${startW.toFixed(1)}px`,
+          height: `${startH.toFixed(1)}px`,
+          backgroundColor: 'rgba(255, 255, 255, 0.14)',
+          transform: 'scale(1, 1)',
+        },
+        {
+          left: `${midLeft.toFixed(1)}px`,
+          top: `${midTop.toFixed(1)}px`,
+          width: `${midW.toFixed(1)}px`,
+          height: `${midH.toFixed(1)}px`,
+          backgroundColor: 'rgba(255, 255, 255, 0.24)',
+          transform: 'scale(1.06, 0.92)',
+          offset: 0.46,
+        },
+        {
+          left: `${targetLeft.toFixed(1)}px`,
+          top: `${(targetTop - 2).toFixed(1)}px`,
+          width: `${targetW}px`,
+          height: `${targetH}px`,
+          backgroundColor: 'rgba(255, 255, 255, 0.24)',
+          transform: 'scale(1.06, 0.78)',
+          offset: 0.78,
+        },
+        {
+          left: `${targetLeft.toFixed(1)}px`,
+          top: `${targetTop}px`,
+          width: `${targetW}px`,
+          height: `${targetH}px`,
+          backgroundColor: 'rgba(255, 255, 255, 0.22)',
+          transform: 'scale(1, 1)',
+        },
+      ], {
+        duration: 580,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        fill: 'none',
+      });
+    }
+
+    // Lời nhắn tạm thời cạnh nút Chia sẻ ("mượn xíu nha :)))"), dùng font Roboto gốc của YouTube
+    const noteEl = document.createElement('div');
+    noteEl.className = 'ytdm-borrow-note';
+    noteEl.textContent = t('borrowAsk');
+    const rightGap = Math.max(8, aboveRect.right - likeRect.right + 10);
+    noteEl.style.right = `${rightGap.toFixed(1)}px`;
+    noteEl.style.top = `${(startTop + 8 + startH * 0.5).toFixed(1)}px`;
+    above.appendChild(noteEl);
+
+    const st = {
+      above,
+      likeHost,
+      barEl,
+      fillEl,
+      noteEl,
+      warpEl: null,
+      targetLeft,
+      targetTop,
+      targetW,
+      targetH,
+      returning: false,
+      isThanks: false,
+      trackRaf: 0,
+      askTimer: 0,
+      returnTimer: 0,
+      thanksFadeTimer: 0,
+      thanksRemoveTimer: 0,
+      warpRemoveTimer: 0,
+    };
+    borrowState = st;
+    if (phase === 'extra') {
+      ensureCosmicWarpField(st);
+    }
+
+    // Bám sát trục Y giữa ngang hàng nút Like/Chia sẻ theo thời gian thực (tự dừng ngay khi chữ mờ biến mất)
+    const syncNotePos = () => {
+      if (borrowState !== st || !st.noteEl || !st.noteEl.isConnected) {
+        st.trackRaf = 0;
+        return;
+      }
+      if (st.above && st.above.isConnected && st.likeHost && st.likeHost.isConnected) {
+        const aR = st.above.getBoundingClientRect();
+        const lR = st.likeHost.getBoundingClientRect();
+        const bEl = st.likeHost.querySelector('button, .yt-spec-button-shape-next') || st.likeHost;
+        const bR = bEl.getBoundingClientRect();
+        const h = bR.height > 16 ? bR.height : lR.height;
+        const midY = (bR.top - aR.top) + h * 0.5;
+        const rightPx = st.isThanks
+          ? Math.max(12, aR.right - lR.left + 12)
+          : Math.max(8, aR.right - lR.right + 12);
+        st.noteEl.style.top = `${midY.toFixed(1)}px`;
+        st.noteEl.style.right = `${rightPx.toFixed(1)}px`;
+      }
+      st.trackRaf = requestAnimationFrame(syncNotePos);
+    };
+    st.trackRaf = requestAnimationFrame(syncNotePos);
+
+    st.askTimer = setTimeout(() => {
+      st.askTimer = 0;
+      if (borrowState !== st || st.returning) return;
+      barEl.classList.add('is-progressing');
+      noteEl.classList.add('is-visible');
+    }, 440);
+  }
+
+  function updateBorrowedLikeBar(ratio) {
+    if (borrowPending) {
+      borrowPending.ratio = Math.max(0.03, Math.min(1, Number(ratio) || 0));
+      return;
+    }
+    if (!borrowState || borrowState.returning) return;
+    const pct = Math.max(3, Math.min(100, Math.round((Number(ratio) || 0) * 1000) / 10));
+    borrowState.fillEl.style.setProperty('--ytdm-borrow-pct', `${pct}%`);
+    if (!borrowState.barEl.classList.contains('is-progressing') && !borrowState.askTimer) {
+      borrowState.barEl.classList.add('is-progressing');
+    }
+  }
+
+  function finishBorrowedLikeBar(immediate = false) {
+    if (borrowDelayTimer) {
+      clearTimeout(borrowDelayTimer);
+      borrowDelayTimer = 0;
+    }
+    borrowPending = null;
+    if (!borrowState) return;
+    if (immediate) {
+      cleanupBorrowedLikeBarNow();
+      return;
+    }
+    const st = borrowState;
+    if (st.returning) return;
+    st.returning = true;
+    if (st.askTimer) { clearTimeout(st.askTimer); st.askTimer = 0; }
+
+    // Đẩy sáng đầy 100% + hiệu ứng "Thoát bước nhảy Warp" (loé sáng thanh + vòng xung kích + tia sao bung nở + hạ phanh gió sao)
+    const wasExtra = st.barEl.classList.contains('is-phase-extra');
+    st.barEl.classList.add('is-progressing');
+    st.fillEl.style.setProperty('--ytdm-borrow-pct', '100%');
+    if (toastEl) toastEl.classList.remove('is-space-flight');
+    if (wasExtra) {
+      st.barEl.classList.add('is-warp-finish');
+      spawnWarpFinishBurst(st.barEl);
+    }
+    if (st.warpEl && st.warpEl.isConnected) {
+      st.warpEl.classList.add('is-ending');
+      st.warpRemoveTimer = setTimeout(() => {
+        st.warpRemoveTimer = 0;
+        if (st.warpEl && st.warpEl.parentElement) st.warpEl.remove();
+      }, 480);
+    }
+
+    st.returnTimer = setTimeout(() => {
+      st.returnTimer = 0;
+      if (borrowState !== st) return;
+      if (!st.above || !st.above.isConnected || !st.likeHost || !st.likeHost.isConnected) {
+        cleanupBorrowedLikeBarNow();
+        return;
+      }
+
+      const aboveRect = st.above.getBoundingClientRect();
+      const likeBtnEl = st.likeHost.querySelector('button, .yt-spec-button-shape-next') || st.likeHost;
+      const likeRect = st.likeHost.getBoundingClientRect();
+      const likeBtnRect = likeBtnEl.getBoundingClientRect();
+      const endLeft = likeRect.left - aboveRect.left;
+      const endTop = likeBtnRect.top - aboveRect.top;
+      const endW = Math.max(40, likeRect.width);
+      const endH = Math.max(20, likeBtnRect.height > 16 ? likeBtnRect.height : likeRect.height);
+
+      // Cập nhật lại vị trí neo của thanh tiến trình phòng trường hợp vừa resize
+      const curLeft = Math.max(0, aboveRect.width - 2 - st.targetW);
+      st.barEl.style.left = `${curLeft.toFixed(1)}px`;
+      st.barEl.classList.remove('is-progressing');
+
+      const midLeft = curLeft + (endLeft - curLeft) * 0.48;
+      const midTop = Math.min(st.targetTop, endTop) - 8;
+      const midW = st.targetW + (endW - st.targetW) * 0.52;
+      const midH = Math.max(12, endH * 0.56);
+
+      const finishRestore = () => {
+        if (borrowState !== st) return;
+        if (st.barEl && st.barEl.parentElement) st.barEl.remove();
+        if (st.above && st.above.isConnected) {
+          st.above.classList.remove('ytdm-borrow-space');
+        }
+        if (st.likeHost && st.likeHost.isConnected) {
+          st.likeHost.classList.remove('ytdm-like-borrowed');
+          st.likeHost.classList.add('ytdm-like-returned');
+          setTimeout(() => {
+            if (st.likeHost && st.likeHost.isConnected) {
+              st.likeHost.classList.remove('ytdm-like-returned');
+            }
+          }, 420);
+        }
+        // Đặt chữ "cảm ơn nha" bám theo trục Y ngang hàng nút Like vừa khôi phục rồi mờ dần biến mất!
+        if (st.noteEl && st.noteEl.isConnected) {
+          st.isThanks = true;
+          st.noteEl.textContent = t('borrowThanks');
+          st.noteEl.classList.remove('is-visible', 'is-fading-out');
+          void st.noteEl.offsetWidth;
+          st.noteEl.classList.add('is-thanks');
+
+          st.thanksFadeTimer = setTimeout(() => {
+            st.thanksFadeTimer = 0;
+            if (borrowState !== st) return;
+            if (st.noteEl) st.noteEl.classList.add('is-fading-out');
+            st.thanksRemoveTimer = setTimeout(() => {
+              st.thanksRemoveTimer = 0;
+              if (borrowState === st) {
+                if (st.trackRaf) { cancelAnimationFrame(st.trackRaf); st.trackRaf = 0; }
+                if (st.noteEl && st.noteEl.parentElement) st.noteEl.remove();
+                borrowState = null;
+              }
+            }, 420);
+          }, 1450);
+        } else {
+          if (st.trackRaf) { cancelAnimationFrame(st.trackRaf); st.trackRaf = 0; }
+          borrowState = null;
+        }
+      };
+
+      if (typeof st.barEl.animate === 'function') {
+        const anim = st.barEl.animate([
+          {
+            left: `${curLeft.toFixed(1)}px`,
+            top: `${st.targetTop}px`,
+            width: `${st.targetW}px`,
+            height: `${st.targetH}px`,
+            backgroundColor: 'rgba(255, 255, 255, 0.22)',
+            transform: 'scale(1, 1)',
+          },
+          {
+            left: `${midLeft.toFixed(1)}px`,
+            top: `${midTop.toFixed(1)}px`,
+            width: `${midW.toFixed(1)}px`,
+            height: `${midH.toFixed(1)}px`,
+            backgroundColor: 'rgba(255, 255, 255, 0.20)',
+            transform: 'scale(0.96, 1.06)',
+            offset: 0.45,
+          },
+          {
+            left: `${endLeft.toFixed(1)}px`,
+            top: `${endTop.toFixed(1)}px`,
+            width: `${endW.toFixed(1)}px`,
+            height: `${endH.toFixed(1)}px`,
+            backgroundColor: 'rgba(255, 255, 255, 0.14)',
+            transform: 'scale(1.06, 0.93)',
+            offset: 0.82,
+          },
+          {
+            left: `${endLeft.toFixed(1)}px`,
+            top: `${endTop.toFixed(1)}px`,
+            width: `${endW.toFixed(1)}px`,
+            height: `${endH.toFixed(1)}px`,
+            backgroundColor: 'rgba(255, 255, 255, 0.12)',
+            transform: 'scale(1, 1)',
+          },
+        ], {
+          duration: 540,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          fill: 'forwards',
+        });
+        anim.onfinish = finishRestore;
+      } else {
+        finishRestore();
+      }
+    }, 240);
   }
 
   /* ---------- Nút bật/tắt trên thanh điều khiển ---------- */
@@ -186,6 +774,81 @@
     return right;
   }
 
+  let settingsMenuObs = null;
+  let observedSettingsNode = null;
+
+  function syncHeatmapSettingsMenuItem(player) {
+    if (!player) return;
+    const settingsEl = player.querySelector('.ytp-popup.ytp-settings-menu');
+    if (!settingsEl) return;
+    if (observedSettingsNode !== settingsEl) {
+      if (settingsMenuObs) settingsMenuObs.disconnect();
+      observedSettingsNode = settingsEl;
+      settingsMenuObs = new MutationObserver(() => {
+        syncHeatmapSettingsMenuItem(player);
+      });
+      settingsMenuObs.observe(settingsEl, { attributes: true, attributeFilter: ['style', 'class'] });
+    }
+    const mainPanels = settingsEl.querySelectorAll('.ytp-panel');
+    let mainMenu = null;
+    for (const p of mainPanels) {
+      if (p.querySelector('.ytp-panel-header')) continue;
+      const m = p.querySelector('.ytp-panel-menu');
+      if (m && m.querySelector('.ytp-menuitem')) {
+        mainMenu = m;
+        break;
+      }
+    }
+    if (!mainMenu) return;
+    let row = mainMenu.querySelector(':scope > .ytdm-heatmap-pin-menuitem');
+    const visible = Boolean(settings.enabled && settings.showHeatmap !== false);
+    if (!visible) {
+      if (row) row.remove();
+      return;
+    }
+    if (!row) {
+      row = document.createElement('div');
+      row.className = 'ytp-menuitem ytdm-heatmap-pin-menuitem';
+      row.setAttribute('role', 'menuitemcheckbox');
+      row.tabIndex = 0;
+
+      const iconDiv = document.createElement('div');
+      iconDiv.className = 'ytp-menuitem-icon';
+      iconDiv.innerHTML =
+        '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        '<path d="M3 17.5 C6 17.5 7.5 14 9.5 9.8 C10.8 7 12.2 7 13.6 10.2 C15 13.2 16.8 11.4 18.4 13.4 C19.6 15 20.4 17.5 21 17.5"/>' +
+        '<circle cx="11.5" cy="7.9" r="1.9" fill="currentColor" stroke="none"/>' +
+        '</svg>';
+
+      const labelDiv = document.createElement('div');
+      labelDiv.className = 'ytp-menuitem-label';
+
+      const contentDiv = document.createElement('div');
+      contentDiv.className = 'ytp-menuitem-content';
+      const toggleBox = document.createElement('div');
+      toggleBox.className = 'ytp-menuitem-toggle-checkbox';
+      contentDiv.appendChild(toggleBox);
+
+      row.append(iconDiv, labelDiv, contentDiv);
+
+      const onTogglePin = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        try {
+          chrome.storage.sync.set({ pinHeatmap: !settings.pinHeatmap });
+        } catch (_) { /* ignore */ }
+      };
+      row.addEventListener('click', onTogglePin);
+      row.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') onTogglePin(e);
+      });
+      mainMenu.appendChild(row);
+    }
+    const labelEl = row.querySelector('.ytp-menuitem-label');
+    if (labelEl) labelEl.textContent = t('settingsPinHeatmap');
+    row.setAttribute('aria-checked', settings.pinHeatmap ? 'true' : 'false');
+  }
+
   function ensureToggle(player) {
     const host = resolveControlHost(player);
     if (!host) return;
@@ -217,6 +880,13 @@
     btn.title = label;
     btn.setAttribute('aria-label', label);
     btn.setAttribute('aria-pressed', String(!!settings.enabled));
+
+    // Dọn bỏ nút icon sóng nhiệt trên thanh điều khiển (đã đặt gọn trong Hộp Cài đặt YouTube)
+    for (const oldPin of player.querySelectorAll('.ytdm-heatmap-pin-btn')) {
+      oldPin.remove();
+    }
+
+    syncHeatmapSettingsMenuItem(player);
   }
 
   /* ---------- Ô nhập bình luận nằm trực tiếp trong pill .ytp-right-controls gốc của YouTube ---------- */
@@ -916,70 +1586,107 @@
       const want = Math.ceil(N * 1.4) + 15; // dư một chút để lọc trùng / quá dài
 
       const store = getOrCreateStore(vid);
-      const builder = new YtdmScheduleBuilder(duration, settings, vid);
+      activeDuration = duration;
+      activeBaseCount = 0;
+      activeBuilder = new YtdmScheduleBuilder(duration, settings, vid);
       r.setUserItems(userComments.get(vid) || []);
 
       // Nếu đã có sẵn bình luận trong bộ nhớ (đổi cài đặt hoặc xem lại): chạy ngay
-      if (store.items.length) {
-        builder.add(store.items, r.video.currentTime || 0);
-        r.setSchedule(builder.schedule(), false);
+      const hasCachedComments = store.items.length > 0;
+      if (hasCachedComments) {
+        activeBuilder.add(store.items, r.video.currentTime || 0);
+        r.setSchedule(activeBuilder.schedule(), false);
         scheduledVid = vid;
       }
 
+      // Hẹn 3 giây sau khi bắt đầu tải bình luận chính sẽ chạy animation trượt sáng hiện Heatmap,
+      // rồi tiếp tục uốn biến đổi đường cong mượt theo thời gian thực khi gom thêm bình luận dấu mốc!
+      let heatmapRevealTimer = 0;
+      if (hasCachedComments && (activeBuilder.full || store.exhausted)) {
+        r.markHeatmapScanComplete();
+      } else {
+        heatmapRevealTimer = setTimeout(() => {
+          heatmapRevealTimer = 0;
+          if (!signal.aborted && vid === currentVid && settings.enabled) {
+            r.markHeatmapScanComplete();
+          }
+        }, 3000);
+        signal.addEventListener('abort', () => {
+          if (heatmapRevealTimer) { clearTimeout(heatmapRevealTimer); heatmapRevealTimer = 0; }
+        }, { once: true });
+      }
+
       // Tải thêm từng trang và đẩy ngay vào lịch để vừa tải vừa chạy luôn
-      if (!builder.full && !store.exhausted) {
-        toast(builder.items.length
-          ? t('toastLoadingProgress', { cur: builder.items.length, total: N })
-          : t('toastLoading'), 0);
+      if (!activeBuilder.full && !store.exhausted) {
+        startBorrowedLikeBar('primary');
+        if (settings.enabled) {
+          toast(activeBuilder.items.length
+            ? t('toastLoadingProgress', { cur: Math.min(activeBuilder.items.length, N), total: N })
+            : t('toastLoading'), 0);
+        }
         await store.fetchUntil(want, signal, () => {
           if (vid !== currentVid) return false;
           if (store.userAvatar || store.userAuthor) saveProfile(store.userAuthor, store.userAvatar);
-          const added = builder.add(store.items, r.video.currentTime || 0);
+          const added = activeBuilder.add(store.items, r.video.currentTime || 0);
           if (added > 0) {
-            r.setSchedule(builder.schedule(), true);
+            r.setSchedule(activeBuilder.schedule(), true);
             scheduledVid = vid;
           }
-          toast(t('toastLoadingProgress', { cur: builder.items.length, total: N }), 0);
-          if (builder.full) return false;
+          const curMain = Math.min(activeBuilder.items.length, N);
+          updateBorrowedLikeBar(curMain / Math.max(1, N));
+          if (settings.enabled) {
+            toast(t('toastLoadingProgress', { cur: curMain, total: N }), 0);
+          }
+          if (activeBuilder.full) return false;
           return true;
         });
       }
       if (signal.aborted || vid !== currentVid) return;
 
       if (store.disabled || !store.items.length) {
+        if (heatmapRevealTimer) { clearTimeout(heatmapRevealTimer); heatmapRevealTimer = 0; }
+        finishBorrowedLikeBar(true);
         r.setSchedule([], false);
         scheduledVid = vid;
-        toast(t('toastNoComments'), 3500);
+        if (settings.enabled) toast(t('toastNoComments'), 3500);
         return;
       }
 
-      if (builder.add(store.items, r.video.currentTime || 0) > 0 || scheduledVid !== vid) {
-        r.setSchedule(builder.schedule(), scheduledVid === vid);
+      if (activeBuilder.add(store.items, r.video.currentTime || 0) > 0 || scheduledVid !== vid) {
+        r.setSchedule(activeBuilder.schedule(), scheduledVid === vid);
         scheduledVid = vid;
       }
 
-      const extraCap = Math.min(2000, Math.max(0, Number(settings.extraFetchLimit) || 0));
-      const willRunExtra = extraCap > 0 && !store.exhausted && !signal.aborted && vid === currentVid
-        && store.items.length < (want + extraCap);
+      const extraCap = Math.min(5000, Math.max(0, Number(settings.extraFetchLimit) || 0));
+      const baseCount = store.items.length;
+      activeBaseCount = baseCount;
+      const extraTarget = baseCount + extraCap;
+      const willRunExtra = extraCap > 0 && !store.exhausted && !signal.aborted && vid === currentVid;
 
-      const schedule = builder.schedule();
+      const schedule = activeBuilder.schedule();
       const timed = schedule.filter((x) => x.timed).length;
       const media = schedule.filter((x) => x.image).length;
-      const extra = [
-        timed ? t('toastTimedPart', { n: timed }) : '',
-        media ? t('toastMediaPart', { n: media }) : '',
-      ].filter(Boolean).join(', ');
-      toast(t('toastSelected', { count: schedule.length, dur: fmtDuration(duration) })
-        + (extra ? ` (${extra})` : ''), willRunExtra ? 2200 : 3500);
+      if (settings.enabled) {
+        if (store.exhausted) {
+          // Video ít bình luận → đã tải hết sạch toàn bộ bình luận ngay trong pha đầu
+          toast(t('toastAllLoaded', { total: store.items.length, timed, media }), 3800);
+        } else {
+          const extra = [
+            timed ? t('toastTimedPart', { n: timed }) : '',
+            media ? t('toastMediaPart', { n: media }) : '',
+          ].filter(Boolean).join(', ');
+          toast(t('toastSelected', { count: schedule.length, dur: fmtDuration(duration) })
+            + (extra ? ` (${extra})` : ''), willRunExtra ? 2200 : 3500);
+        }
+      }
 
-      // Giai đoạn 2: Tải thêm phụ âm thầm tối đa `extraFetchLimit` (mặc định 2000) bình luận
-      // sau khi xong giai đoạn mật độ, vừa tải thêm vừa ưu tiên ghép bình luận mốc thời gian & bình luận nổi bật vào lịch.
+      // Giai đoạn 2: Tải thêm phụ âm thầm tối đa `extraFetchLimit` (tối đa 5000) bình luận
+      // Không bị hủy ngang khi người dùng tích/bỏ tích lọc hay bật/tắt tính năng trong popup!
       if (willRunExtra) {
-        const extraTarget = want + extraCap;
-        const baseCount = store.items.length;
-        const planExtra = Math.max(1, extraTarget - baseCount);
+        const planExtra = Math.max(1, extraCap);
         let totalAddedExtra = 0;
         let phase2Active = true;
+        startBorrowedLikeBar('extra');
         publishExtraStatus({
           state: 'loading',
           videoId: vid,
@@ -1002,22 +1709,23 @@
         let lastToastUpdateMs = 0;
         try {
           await store.fetchUntil(extraTarget, signal, () => {
-            if (signal.aborted || vid !== currentVid || !settings.enabled) return false;
+            if (signal.aborted || vid !== currentVid) return false;
             if (store.userAvatar || store.userAuthor) saveProfile(store.userAuthor, store.userAvatar);
-            const addedExtra = builder.add(store.items, r.video.currentTime || 0, true);
+            const addedExtra = activeBuilder ? activeBuilder.add(store.items, r.video.currentTime || 0, true) : 0;
             const nowMs = performance.now();
             if (addedExtra > 0) {
               totalAddedExtra += addedExtra;
               pendingExtraFlush = true;
-              // Gom đợt relayout tối đa 1 lần / 900ms để tránh tăng vọt CPU khi đang quét 2000 bình luận nền
-              if (nowMs - lastScheduleFlushMs >= 900) {
-                r.setSchedule(builder.schedule(), true);
+              // Gom đợt relayout tối đa 1 lần / 900ms để tránh tăng vọt CPU khi đang quét bình luận nền
+              if (nowMs - lastScheduleFlushMs >= 900 && activeBuilder) {
+                r.setSchedule(activeBuilder.schedule(), true);
                 lastScheduleFlushMs = nowMs;
                 pendingExtraFlush = false;
               }
             }
             const scannedNow = Math.max(0, store.items.length - baseCount);
             const shownCur = Math.min(scannedNow, planExtra);
+            updateBorrowedLikeBar(shownCur / Math.max(1, planExtra));
             publishExtraStatus({
               state: 'loading',
               videoId: vid,
@@ -1026,7 +1734,7 @@
               added: totalAddedExtra,
             });
             // Giãn nhịp cập nhật chữ toast (~450ms) để không đánh thức WebGL toast liên tục mỗi gói mạng
-            if (nowMs - lastToastUpdateMs >= 450) {
+            if (settings.enabled && nowMs - lastToastUpdateMs >= 450) {
               lastToastUpdateMs = nowMs;
               toast(t('toastExtraLoading', {
                 cur: shownCur,
@@ -1036,14 +1744,18 @@
             }
             return true;
           }, 160, true);
-          if (pendingExtraFlush && !signal.aborted && vid === currentVid && settings.enabled) {
-            r.setSchedule(builder.schedule(), true);
+          if (pendingExtraFlush && !signal.aborted && vid === currentVid && activeBuilder) {
+            r.setSchedule(activeBuilder.schedule(), true);
             pendingExtraFlush = false;
+          }
+          if (!signal.aborted && vid === currentVid && settings.enabled) {
+            r.markHeatmapScanComplete();
           }
           phase2Active = false;
           clearTimeout(startToastTimer);
+          finishBorrowedLikeBar(false);
           const totalScanned = Math.max(0, store.items.length - baseCount);
-          if (!signal.aborted && vid === currentVid && settings.enabled) {
+          if (!signal.aborted && vid === currentVid) {
             publishExtraStatus({
               state: 'done',
               videoId: vid,
@@ -1053,10 +1765,24 @@
             }, true);
             const showFinishToast = () => {
               if (signal.aborted || vid !== currentVid || !settings.enabled) return;
-              if (totalAddedExtra > 0) {
-                toast(t('toastExtraAdded', { n: totalAddedExtra }), 2800);
+              if (store.exhausted) {
+                // Đã quét hết sạch toàn bộ bình luận của video (ít hơn giới hạn đã đặt)
+                const finalSched = activeBuilder ? activeBuilder.schedule() : [];
+                const allTimed = finalSched.filter((x) => x.timed).length;
+                const allMedia = finalSched.filter((x) => x.image).length;
+                toast(t('toastAllLoaded', {
+                  total: store.items.length,
+                  timed: allTimed,
+                  media: allMedia,
+                }), 3800);
+              } else if (totalAddedExtra > 0) {
+                // Video nhiều bình luận hơn giới hạn → báo đã quét xong đúng mức giới hạn người dùng đặt
+                toast(t('toastExtraLimitDone', {
+                  limit: Math.min(totalScanned, planExtra) || planExtra,
+                  added: totalAddedExtra,
+                }), 3200);
               } else if (totalScanned > 0) {
-                toast(t('toastExtraDoneNone', { scanned: totalScanned }), 2000);
+                toast(t('toastExtraDoneNone', { scanned: Math.min(totalScanned, planExtra) || planExtra }), 2400);
               } else {
                 hideToast();
               }
@@ -1069,9 +1795,11 @@
           phase2Active = false;
           clearTimeout(startToastTimer);
           if (bgErr && bgErr.name === 'AbortError') {
+            finishBorrowedLikeBar(true);
             publishExtraStatus(null, true);
             throw bgErr;
           }
+          finishBorrowedLikeBar(false);
           const totalScanned = Math.max(0, store.items.length - baseCount);
           publishExtraStatus(totalScanned > 0
             ? { state: 'done', videoId: vid, cur: totalScanned, total: planExtra, added: totalAddedExtra }
@@ -1081,9 +1809,14 @@
           } else {
             hideToast();
           }
+          if (vid === currentVid && settings.enabled) r.markHeatmapScanComplete();
         }
       } else {
+        finishBorrowedLikeBar(false);
         publishExtraStatus(null, true);
+        if (!signal.aborted && vid === currentVid && settings.enabled) {
+          r.markHeatmapScanComplete();
+        }
       }
     } catch (e) {
       if (e && e.name === 'AbortError') return;
@@ -1107,7 +1840,11 @@
       return;
     }
     currentVid = vid;
+    videoOpenTs = performance.now();
     scheduledVid = null;
+    activeBuilder = null;
+    activeDuration = 0;
+    activeBaseCount = 0;
     clearReplyTarget(false);
     if (reloadTimer) { clearTimeout(reloadTimer); reloadTimer = 0; }
     if (loadAbort) { loadAbort.abort(); loadAbort = null; }
@@ -1119,12 +1856,33 @@
     }
     const p = getPlayer();
     if (p) ensureComposer(p);
+    cleanupBorrowedLikeBarNow();
     hideToast();
     publishExtraStatus(null, true);
     if (vid) {
       waitFor(() => ensureRenderer(), 20000).then(() => {});
       load();
     }
+  }
+
+  let activeBuilder = null;
+  let activeDuration = 0;
+  let activeBaseCount = 0;
+
+  function rebuildScheduleInPlace() {
+    if (!currentVid || !renderer || !activeDuration) return;
+    const store = stores.get(currentVid);
+    if (!store || !store.items.length) return;
+    const nextBuilder = new YtdmScheduleBuilder(activeDuration, settings, currentVid);
+    const curT = renderer.video ? (renderer.video.currentTime || 0) : 0;
+    if (activeBaseCount > 0 && activeBaseCount < store.items.length) {
+      nextBuilder.add(store.items.slice(0, activeBaseCount), curT, false);
+      nextBuilder.add(store.items, curT, true);
+    } else {
+      nextBuilder.add(store.items, curT, false);
+    }
+    activeBuilder = nextBuilder;
+    renderer.setSchedule(nextBuilder.schedule(), false);
   }
 
   function scheduleReload() {
@@ -1148,16 +1906,18 @@
     if (!anyRelevant) return;
 
     settings = ytdmSanitizeSettings(rawNext);
-    let reload = false;
+    if (settings.borrowLikeBar === false && prev.borrowLikeBar !== false) {
+      cleanupBorrowedLikeBarNow();
+    }
+    let needsRefilter = false;
     for (const k of YTDM_RELOAD_KEYS) {
       if (settings[k] !== prev[k]) {
-        reload = true;
+        needsRefilter = true;
         break;
       }
     }
 
-    const willReload = Boolean(currentVid && settings.enabled && prev.enabled && reload);
-    if (renderer) renderer.applySettings(settings, willReload);
+    if (renderer) renderer.applySettings(settings, false);
     const p = getPlayer();
     if (p && currentVid) {
       ensureToggle(p);
@@ -1169,11 +1929,11 @@
       toast(t('toastEnabled'), 1500);
       if (scheduledVid !== currentVid && !loadAbort) scheduleReload();
     } else if (!settings.enabled && prev.enabled) {
-      if (reloadTimer) { clearTimeout(reloadTimer); reloadTimer = 0; }
-      if (loadAbort) { loadAbort.abort(); loadAbort = null; }
+      // KHÔNG hủy tiến trình quét bình luận phụ đang chạy nền khi tạm tắt KiraDan!
       toast(t('toastDisabled'), 1500);
-    } else if (willReload) {
-      scheduleReload();
+    } else if (needsRefilter) {
+      // Lọc & xếp lịch lại trực tiếp từ bộ nhớ RAM đã tải — KHÔNG hủy hay tải lại pha quét phụ!
+      rebuildScheduleInPlace();
     }
   });
 

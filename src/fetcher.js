@@ -6,7 +6,7 @@
  *    và đăng bình luận thật xuống dưới video khi người dùng nhấn Enter trên thanh điều khiển.
  */
 const YTDM_FALLBACK_CLIENT_VERSION = '2.20241211.07.00';
-const YTDM_MAX_PAGES_PER_CALL = 220;
+const YTDM_MAX_PAGES_PER_CALL = 420;
 
 function ytdmSleep(ms, signal) {
   return new Promise((resolve, reject) => {
@@ -448,10 +448,24 @@ function ytdmExtractCreateMeta(data) {
   };
 }
 
+function ytdmExtractNewestToken(data) {
+  const sortMenu = ytdmFindKey(data, 'sortFilterSubMenuRenderer');
+  const items = sortMenu && Array.isArray(sortMenu.subMenuItems) ? sortMenu.subMenuItems : [];
+  // subMenuItems[0] = Top comments (hay bị YouTube cắt trần ~1000-1500), subMenuItems[1] = Newest first (đủ toàn bộ bình luận)
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    if (!it || it.selected) continue;
+    const cmd = it.serviceEndpoint && it.serviceEndpoint.continuationCommand;
+    if (cmd && cmd.token) return cmd.token;
+  }
+  return null;
+}
+
 function ytdmParsePage(data, videoId) {
   const comments = [];
   let next = null;
   const meta = ytdmExtractCreateMeta(data);
+  const newestToken = ytdmExtractNewestToken(data);
 
   const entities = new Map();
   const allEntities = new Map();
@@ -553,7 +567,7 @@ function ytdmParsePage(data, videoId) {
       if (c) comments.push(c);
     }
   }
-  return { comments, next, meta };
+  return { comments, next, meta, newestToken };
 }
 
 /* Bộ nhớ bình luận cho 1 video, có thể tải tiếp và đăng bình luận mới. */
@@ -563,6 +577,8 @@ class YtdmCommentStore {
     this.items = [];
     this.seen = new Set();
     this.token = null;
+    this.newestToken = null;
+    this._usedNewest = false;
     this.createParams = null;
     this.userAvatar = '';
     this.userAuthor = '';
@@ -659,17 +675,30 @@ class YtdmCommentStore {
   }
 
   _absorbPage(data) {
-    const { comments, next, meta } = ytdmParsePage(data, this.videoId);
+    const { comments, next, meta, newestToken } = ytdmParsePage(data, this.videoId);
     if (meta.createParams && !this.createParams) this.createParams = meta.createParams;
     if (meta.avatar && !this.userAvatar) this.userAvatar = meta.avatar;
     if (meta.author && !this.userAuthor) this.userAuthor = meta.author;
+    if (newestToken && !this.newestToken && !this._usedNewest) {
+      this.newestToken = newestToken;
+    }
     for (const c of comments) {
       if (this.seen.has(c.id)) continue;
       this.seen.add(c.id);
       this.items.push(c);
     }
-    this.token = next;
-    if (!next) this.exhausted = true;
+    if (next) {
+      this.token = next;
+    } else if (this.newestToken && !this._usedNewest) {
+      // Hết luồng "Bình luận hàng đầu" (YouTube thường cắt trần ở ~1.000–1.500 bình luận dù video có 35k comment):
+      // tự động chuyển nối tiếp sang luồng "Mới nhất xếp trước" (khử trùng bằng this.seen) để quét tiếp đủ hạn mức!
+      this.token = this.newestToken;
+      this.newestToken = null;
+      this._usedNewest = true;
+    } else {
+      this.token = null;
+      this.exhausted = true;
+    }
   }
 
   /* Tải cho tới khi có ít nhất `target` bình luận (hoặc hết bình luận). */

@@ -90,7 +90,15 @@
       <label for="extraFetchLimit" id="lbl-extraFetchLimit"></label>
       <output id="extraFetchLimit-out"></output>
     </div>
-    <input type="range" id="extraFetchLimit" min="0" max="2000" step="100" />
+    <input type="range" id="extraFetchLimit" min="0" max="5000" step="100" />
+    <div class="extra-filters" id="extraFiltersWrap">
+      <span class="extra-filters-label" id="lbl-extraFilter"></span>
+      <div class="extra-filters-chips">
+        <label class="extra-chip"><input type="checkbox" id="extraIncludeText" /> <span id="lbl-extraIncludeText"></span></label>
+        <label class="extra-chip"><input type="checkbox" id="extraIncludeTimestamps" /> <span id="lbl-extraIncludeTimestamps"></span></label>
+        <label class="extra-chip"><input type="checkbox" id="extraIncludeMedia" /> <span id="lbl-extraIncludeMedia"></span></label>
+      </div>
+    </div>
     <p class="hint" id="extraFetchLimit-hint"></p>
     <div class="extra-status" id="extraStatus" hidden>
       <div class="extra-status-row">
@@ -113,6 +121,7 @@
     <label><input type="checkbox" id="showName" /> <span id="lbl-showName"></span></label>
     <label><input type="checkbox" id="showMedia" /> <span id="lbl-showMedia"></span></label>
     <label><input type="checkbox" id="showShadow" /> <span id="lbl-showShadow"></span></label>
+    <label><input type="checkbox" id="highlightComments" /> <span id="lbl-highlightComments"></span></label>
     <label><input type="checkbox" id="depthOfField" /> <span id="lbl-depthOfField"></span></label>
     <div id="dofBlurWrap" style="margin: 2px 0 6px 22px;">
       <div class="row">
@@ -126,6 +135,8 @@
     <label><input type="checkbox" id="dimOnPost" /> <span id="lbl-dimOnPost"></span></label>
     <label><input type="checkbox" id="soundEffects" /> <span id="lbl-soundEffects"></span></label>
     <label><input type="checkbox" id="useTimestamps" /> <span id="lbl-useTimestamps"></span></label>
+    <label><input type="checkbox" id="showHeatmap" /> <span id="lbl-showHeatmap"></span></label>
+    <label><input type="checkbox" id="borrowLikeBar" /> <span id="lbl-borrowLikeBar"></span></label>
   </section>
   </div>
 

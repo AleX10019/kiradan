@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const CHECKS = ['enabled', 'showAvatar', 'showName', 'showMedia', 'showShadow', 'depthOfField', 'showComposer', 'virtualComment', 'dimOnPost', 'soundEffects', 'useTimestamps'];
+  const CHECKS = ['enabled', 'showAvatar', 'showName', 'showMedia', 'showShadow', 'highlightComments', 'depthOfField', 'showComposer', 'virtualComment', 'dimOnPost', 'soundEffects', 'useTimestamps', 'showHeatmap', 'borrowLikeBar', 'extraIncludeText', 'extraIncludeTimestamps', 'extraIncludeMedia'];
   const RANGE_KEYS = ['density', 'speed', 'fontScale', 'opacity', 'area', 'maxChars', 'extraFetchLimit', 'dofBlur'];
   const STATIC_TEXT_IDS = [
     ['lbl-subtitle', 'subtitle'],
@@ -13,12 +13,17 @@
     ['lbl-area', 'area'],
     ['lbl-maxChars', 'maxChars'],
     ['lbl-extraFetchLimit', 'extraFetchLimit'],
+    ['lbl-extraFilter', 'extraFilterLabel'],
+    ['lbl-extraIncludeText', 'extraIncludeText'],
+    ['lbl-extraIncludeTimestamps', 'extraIncludeTimestamps'],
+    ['lbl-extraIncludeMedia', 'extraIncludeMedia'],
     ['extraFetchLimit-hint', 'extraFetchHint'],
     ['lbl-launchAnim', 'launchAnim'],
     ['lbl-showAvatar', 'showAvatar'],
     ['lbl-showName', 'showName'],
     ['lbl-showMedia', 'showMedia'],
     ['lbl-showShadow', 'showShadow'],
+    ['lbl-highlightComments', 'highlightComments'],
     ['lbl-depthOfField', 'depthOfField'],
     ['lbl-dofBlur', 'dofBlur'],
     ['lbl-showComposer', 'showComposer'],
@@ -26,6 +31,8 @@
     ['lbl-dimOnPost', 'dimOnPost'],
     ['lbl-soundEffects', 'soundEffects'],
     ['lbl-useTimestamps', 'useTimestamps'],
+    ['lbl-showHeatmap', 'showHeatmap'],
+    ['lbl-borrowLikeBar', 'borrowLikeBar'],
     ['lbl-tabSettings', 'tabSettings'],
     ['lbl-tabProfiles', 'tabProfiles'],
     ['createProfileBtn', 'btnSaveNew'],
@@ -232,7 +239,10 @@
     const showAv = $('showAvatar').checked;
     const showNm = $('showName').checked;
     const previewEl = document.querySelector('.preview');
-    if (previewEl) previewEl.classList.toggle('no-shadow', !$('showShadow').checked);
+    if (previewEl) {
+      previewEl.classList.toggle('no-shadow', !$('showShadow').checked);
+      previewEl.classList.toggle('no-highlight', $('highlightComments') && !$('highlightComments').checked);
+    }
     document.querySelectorAll('.pv-item').forEach((item) => {
       const z = +item.dataset.z;
       const scale = 0.8 + 0.3 * z;

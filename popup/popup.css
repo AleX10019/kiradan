@@ -67,6 +67,7 @@ h1 { margin: 0; font-size: 15px; font-weight: 700; }
 .pv-text { font-size: var(--f); font-weight: 500; line-height: 1.22; }
 .preview.no-shadow .pv-item { text-shadow: none; }
 .preview.no-shadow .pv-badge { filter: none; }
+.preview.no-highlight .pv-hearted .pv-avatar { box-shadow: none; }
 @keyframes fly {
   from { left: 100%; }
   to { left: -130%; }
@@ -105,6 +106,46 @@ output { color: var(--pink); font-weight: 600; font-variant-numeric: tabular-num
 input[type=range] { width: 100%; margin: 4px 0 2px; accent-color: var(--pink); }
 .hint { margin: 0 0 4px; color: var(--muted); font-size: 11.5px; }
 
+.extra-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 6px 0 4px;
+}
+.extra-filters-label {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.extra-filters-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.extra-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--line);
+  font-size: 11.5px;
+  color: var(--text);
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.15s, border-color 0.15s;
+}
+.extra-chip:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+.extra-chip:has(input:checked) {
+  background: rgba(0, 161, 214, 0.16);
+  border-color: rgba(0, 161, 214, 0.45);
+}
+.extra-chip input {
+  margin: 0;
+  accent-color: var(--blue);
+}
 .extra-status {
   margin-top: 6px;
   padding: 6px 8px;

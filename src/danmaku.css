@@ -1192,6 +1192,21 @@ html.yt-lg-native-blur .html5-video-player.yt-lg-active .ytdm-reply-btn {
     0 0 32px 10px rgba(220, 0, 0, 0.34);
 }
 
+/* Tuỳ chọn tắt làm nổi bật bình luận đặc biệt (tim tác giả & nhãn chủ kênh) */
+.ytdm-layer.ytdm-no-highlight .ytdm-hearted .ytdm-avatar {
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+}
+.ytdm-layer.ytdm-no-highlight.ytdm-no-shadow .ytdm-hearted .ytdm-avatar {
+  box-shadow: none;
+}
+.ytdm-layer.ytdm-no-highlight .ytdm-creator .ytdm-name {
+  color: inherit;
+  text-shadow: inherit;
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+}
+
 /* Tuỳ chọn tắt bóng đổ (Drop shadow) cho các bình luận đang bay (vẫn giữ hào quang đỏ tim) */
 .ytdm-layer.ytdm-no-shadow .ytdm-item {
   text-shadow: none;
@@ -1662,32 +1677,673 @@ html.yt-lg-native-blur .html5-video-player.yt-lg-active .ytdm-reply-btn {
 .ytdm-toggle.ytdm-off .ytdm-slash { display: inline; }
 .ytdm-toggle.ytdm-off .ytdm-glyph { opacity: 0.55; }
 
-/* ===== Thông báo trạng thái dạng phụ đề (chính giữa phía dưới, đồng bộ kính KiraGlass) ===== */
+/* ===== Thông báo trạng thái tối giản dưới góc phải video (bỏ khung hộp, căn đối xứng, trượt loạt phải→trái) ===== */
 .ytdm-toast {
   position: absolute;
-  bottom: 70px;
-  left: 50%;
-  z-index: 61; /* trên .yt-lg-canvas (59), ngang hàng lớp phụ đề */
-  max-width: min(76%, 640px);
-  padding: 7px 18px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(15, 15, 18, 0.78);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-  color: #fff;
-  text-align: center;
-  font: 500 14.5px/1.35 "Segoe UI", "Roboto", "Noto Sans", "Noto Sans JP", Arial, sans-serif;
-  letter-spacing: 0.01em;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+  top: 5px;
+  right: 2px;
+  z-index: 61;
+  max-width: min(46%, 380px);
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: rgba(242, 245, 250, 0.9);
+  text-align: right;
+  white-space: nowrap;
+  overflow: visible;
+  font: 500 13px/1.35 "Segoe UI", "Roboto", "Noto Sans", "Noto Sans JP", Arial, sans-serif;
+  letter-spacing: 0.015em;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
   pointer-events: none;
   opacity: 0;
-  transform: translate3d(-50%, 8px, 0) scale(0.95);
-  transition:
-    opacity 0.24s cubic-bezier(0.12, 1, 0.22, 1),
-    transform 0.34s cubic-bezier(0.12, 1, 0.22, 1);
+}
+.ytdm-toast.ytdm-toast-in-player {
+  top: auto;
+  bottom: 72px;
+  right: 20px;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85), 0 0 14px rgba(0, 0, 0, 0.55);
 }
 .ytdm-toast.show {
   opacity: 1;
+}
+.ytdm-toast.ytdm-toast-hide {
+  animation: ytdm-toast-fade-out 0.34s ease forwards;
+}
+.ytdm-toast-tok {
+  display: inline-block;
+  white-space: pre;
+  opacity: 0;
+  filter: blur(4px);
+  transform: translate3d(20px, 0, 0);
+  will-change: transform, opacity, filter;
+}
+.ytdm-toast.show .ytdm-toast-tok {
+  animation: ytdm-toast-slide-in 0.44s cubic-bezier(0.22, 1, 0.36, 1) var(--ytdm-tok-delay, 0ms) forwards;
+}
+.ytdm-toast.ytdm-toast-hide .ytdm-toast-tok {
+  opacity: 1;
+  filter: blur(0px);
+  transform: translate3d(0, 0, 0);
+}
+.ytdm-toast-num {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: #ffffff;
+}
+.ytdm-toast.show .ytdm-toast-num.is-glowing {
+  animation:
+    ytdm-toast-slide-in 0.44s cubic-bezier(0.22, 1, 0.36, 1) var(--ytdm-tok-delay, 0ms) forwards,
+    ytdm-toast-num-glow 1.15s ease-in-out infinite;
+}
+@keyframes ytdm-toast-slide-in {
+  0% {
+    opacity: 0;
+    filter: blur(4px);
+    transform: translate3d(20px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes ytdm-toast-num-glow {
+  0%, 100% {
+    color: #ffffff;
+    text-shadow:
+      0 0 6px rgba(255, 255, 255, 0.85),
+      0 0 14px rgba(130, 215, 255, 0.72),
+      0 0 24px rgba(90, 190, 255, 0.45);
+  }
+  50% {
+    color: #e8f7ff;
+    text-shadow:
+      0 0 10px rgba(255, 255, 255, 1),
+      0 0 22px rgba(155, 230, 255, 0.95),
+      0 0 36px rgba(105, 205, 255, 0.72);
+  }
+}
+@keyframes ytdm-toast-fade-out {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* ===== Thanh tiến trình "mượn nút Like/Dislike" khi tải bình luận phụ (gradient trắng chạy + hạt tốc độ + chữ Roboto) ===== */
+#above-the-fold #top-row {
+  transition: margin-top 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+#above-the-fold.ytdm-borrow-space #top-row {
+  margin-top: 8px !important;
+}
+.ytdm-like-borrowed {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: opacity 0.14s ease !important;
+}
+.ytdm-like-returned {
+  animation: ytdm-like-land 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes ytdm-like-land {
+  0%   { transform: scale(1.06, 0.94); }
+  45%  { transform: scale(0.985, 1.025); }
+  100% { transform: scale(1, 1); }
+}
+
+.ytdm-borrow-bar {
+  position: absolute;
+  z-index: 62;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+  pointer-events: none;
+  overflow: visible;
+  will-change: left, top, width, height, transform, opacity;
+}
+.ytdm-borrow-fill {
+  position: relative;
+  height: 100%;
+  width: var(--ytdm-borrow-pct, 0%);
+  min-width: 0;
+  border-radius: 999px;
+  opacity: 0;
+  /* Giai đoạn tải mật độ chính: thanh trắng mượt gọn, chưa bật glow sao chổi / hạt tốc độ */
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.32);
+  transition:
+    width 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.24s ease,
+    box-shadow 0.35s ease;
+}
+/* Giai đoạn tải bình luận phụ: kích hoạt gradient trắng đậm chạy + đầu sao chổi phát sáng + hạt tốc độ! */
+.ytdm-borrow-bar.is-phase-extra .ytdm-borrow-fill {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 232, 236, 0.88) 0%,
+    rgba(255, 255, 255, 0.98) 32%,
+    rgba(255, 208, 218, 0.92) 55%,
+    #ffffff 82%,
+    rgba(255, 232, 236, 0.88) 100%
+  );
+  background-size: 220% 100%;
+  animation: ytdm-borrow-shimmer 1.15s linear infinite;
+  box-shadow:
+    0 0 9px rgba(255, 240, 244, 0.78),
+    0 0 20px rgba(255, 185, 200, 0.48);
+}
+@keyframes ytdm-borrow-shimmer {
+  0%   { background-position: 220% 0; }
+  100% { background-position: 0% 0; }
+}
+.ytdm-borrow-bar.is-progressing .ytdm-borrow-fill {
+  opacity: 1;
+}
+/* Đầu sao chổi loé sáng trắng đậm phát tiến — chỉ bật khi sang giai đoạn tải bình luận phụ */
+.ytdm-borrow-fill::after {
+  content: "";
+  position: absolute;
+  right: -4px;
+  top: 50%;
+  width: 38px;
+  height: 18px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.32s ease;
+  background: radial-gradient(
+    ellipse 70% 58% at 76% 50%,
+    rgba(255, 255, 255, 1) 0%,
+    rgba(255, 244, 248, 0.96) 30%,
+    rgba(255, 195, 210, 0.5) 60%,
+    rgba(255, 160, 180, 0) 100%
+  );
+  filter: blur(2.2px);
+  mix-blend-mode: screen;
+}
+.ytdm-borrow-fill::before {
+  content: "";
+  position: absolute;
+  right: -1px;
+  top: 50%;
+  width: 11px;
+  height: 7px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.32s ease;
+  background: #ffffff;
+  box-shadow:
+    0 0 6px 2px #ffffff,
+    0 0 16px 5px rgba(255, 235, 240, 0.96),
+    0 0 28px 8px rgba(255, 180, 198, 0.6);
+}
+.ytdm-borrow-bar.is-phase-extra .ytdm-borrow-fill::before,
+.ytdm-borrow-bar.is-phase-extra .ytdm-borrow-fill::after {
+  opacity: 1;
+}
+
+/* Các hạt ánh sáng particle vút ngược về phía sau đầu sao chổi — chỉ bật khi sang giai đoạn tải bình luận phụ */
+.ytdm-borrow-sparks {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.ytdm-borrow-bar.is-phase-extra .ytdm-borrow-sparks {
+  opacity: 1;
+}
+
+/* ===== Hiệu ứng bay vũ trụ (Cosmic Hyperdrive Wind) khi tải bình luận phụ ===== */
+.ytdm-warp-field {
+  position: absolute;
+  top: -10px;
+  right: -18px;
+  width: min(78%, 680px);
+  height: 110px;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 0;
+  /* Tâm 50%/48% với bán kính 48%/46% → luôn đạt 0% hoàn toàn TRƯỚC cả 4 mép hộp (không bao giờ lộ đường cắt!) */
+  -webkit-mask-image: radial-gradient(ellipse 48% 46% at 50% 48%, #000 18%, rgba(0, 0, 0, 0.5) 56%, transparent 96%);
+  mask-image: radial-gradient(ellipse 48% 46% at 50% 48%, #000 18%, rgba(0, 0, 0, 0.5) 56%, transparent 96%);
+  transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1), filter 0.45s ease;
+}
+.ytdm-warp-field.is-active {
+  opacity: 1;
+}
+.ytdm-warp-field.is-ending {
+  opacity: 0;
+  filter: blur(3px);
+}
+/* Sương ánh sáng vũ trụ rất nhẹ phía sau vùng thanh tiến trình */
+.ytdm-warp-nebula {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse 42% 40% at 56% 44%,
+    rgba(175, 224, 255, 0.12) 0%,
+    rgba(255, 195, 215, 0.07) 40%,
+    transparent 74%
+  );
+  animation: ytdm-nebula-breathe 2.8s ease-in-out infinite;
+}
+@keyframes ytdm-nebula-breathe {
+  0%, 100% { opacity: 0.72; transform: scale(1); }
+  50%      { opacity: 1;    transform: scale(1.04); }
+}
+/* Từng hạt / vệt gió ánh sáng bay vút từ phải sang trái (3 tầng chiều sâu parallax) */
+.ytdm-warp-star {
+  position: absolute;
+  top: var(--wy, 30%);
+  left: 0;
+  width: var(--ww, 26px);
+  height: var(--wh, 1.5px);
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.98) 0%, rgba(185, 232, 255, 0.78) 42%, transparent 100%);
+  box-shadow: 0 0 6px rgba(195, 236, 255, 0.65);
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: ytdm-warp-wind var(--wdur, 0.9s) linear var(--wdel, 0s) infinite;
+}
+.ytdm-warp-star.is-dot {
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.9), 0 0 12px rgba(165, 224, 255, 0.65);
+}
+@keyframes ytdm-warp-wind {
+  0% {
+    opacity: 0;
+    transform: translate3d(660px, 0, 0) scaleX(0.7);
+  }
+  12% {
+    opacity: var(--wop, 0.85);
+    transform: translate3d(560px, 0, 0) scaleX(1.15);
+  }
+  84% {
+    opacity: var(--wop, 0.85);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-90px, 0, 0) scaleX(0.85);
+  }
+}
+
+/* Chữ trạng thái & thanh tiến trình bay lơ lửng không trọng lực như đang lướt giữa không gian */
+.ytdm-toast.is-space-flight {
+  animation: ytdm-space-float-text 2.6s ease-in-out infinite;
+}
+.ytdm-borrow-bar.is-phase-extra.is-progressing {
+  animation: ytdm-space-float-bar 2.6s ease-in-out -0.35s infinite;
+}
+@keyframes ytdm-space-float-text {
+  0%, 100% { transform: translate3d(0px, 0px, 0) rotate(0deg); }
+  25%      { transform: translate3d(1.6px, -2.2px, 0) rotate(-0.35deg); }
+  50%      { transform: translate3d(0.4px, 0.8px, 0) rotate(0.2deg); }
+  75%      { transform: translate3d(-1.2px, -1.6px, 0) rotate(0.3deg); }
+}
+@keyframes ytdm-space-float-bar {
+  0%, 100% { transform: translate3d(0px, 0px, 0) rotate(0deg); }
+  25%      { transform: translate3d(1.8px, -2px, 0) rotate(-0.45deg); }
+  50%      { transform: translate3d(0.5px, 1.2px, 0) rotate(0.25deg); }
+  75%      { transform: translate3d(-1.4px, -1.3px, 0) rotate(0.35deg); }
+}
+
+/* Hiệu ứng kết thúc "Thoát bước nhảy Warp": vệt sáng ngang + vòng xung kích + tia sao bung nở khi chạm 100%! */
+.ytdm-borrow-bar.is-warp-finish {
+  animation: ytdm-warp-bar-flash 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards !important;
+}
+@keyframes ytdm-warp-bar-flash {
+  0%   { transform: scale(1, 1); filter: brightness(1); }
+  38%  { transform: scale(1.045, 1.55); filter: brightness(2.4); }
+  100% { transform: scale(1, 1); filter: brightness(1.15); }
+}
+.ytdm-warp-burst {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  width: 2px;
+  height: 2px;
+  pointer-events: none;
+  z-index: 64;
+}
+.ytdm-warp-ring {
+  position: absolute;
+  left: -12px;
+  top: -12px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.95);
+  box-shadow: 0 0 14px rgba(175, 232, 255, 0.9), inset 0 0 8px rgba(255, 215, 230, 0.7);
+  animation: ytdm-warp-ring-pop 0.48s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+@keyframes ytdm-warp-ring-pop {
+  0%   { opacity: 0.95; transform: scale(0.35); }
+  100% { opacity: 0;    transform: scale(3.2); }
+}
+.ytdm-warp-streak {
+  position: absolute;
+  right: -14px;
+  top: -1.5px;
+  width: 190px;
+  height: 3px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent 0%, rgba(185, 234, 255, 0.85) 45%, #ffffff 82%, transparent 100%);
+  box-shadow: 0 0 14px rgba(210, 240, 255, 0.95);
+  animation: ytdm-warp-streak-sweep 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+@keyframes ytdm-warp-streak-sweep {
+  0%   { opacity: 0.95; transform: scaleX(0.25) translateX(10px); }
+  40%  { opacity: 1;    transform: scaleX(1.25) translateX(-12px); }
+  100% { opacity: 0;    transform: scaleX(0.6) translateX(-48px); }
+}
+.ytdm-warp-flare-dot {
+  position: absolute;
+  left: -2px;
+  top: -2px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 8px #ffffff, 0 0 14px rgba(165, 226, 255, 0.9);
+  animation: ytdm-warp-flare-out 0.52s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+@keyframes ytdm-warp-flare-out {
+  0%   { opacity: 1; transform: translate3d(0, 0, 0) scale(1.1); }
+  100% { opacity: 0; transform: translate3d(var(--bx, 20px), var(--by, -16px), 0) scale(0.2); }
+}
+.ytdm-b-spark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 5px;
+  height: 2px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.95), 0 0 10px rgba(255, 215, 226, 0.8);
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: ytdm-b-spark-fly var(--sdur, 0.68s) cubic-bezier(0.16, 0.85, 0.32, 1) var(--sdel, 0s) infinite;
+}
+@keyframes ytdm-b-spark-fly {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, var(--sy0, 0px), 0) scaleX(0.7);
+  }
+  18% {
+    opacity: 0.95;
+    transform: translate3d(-6px, var(--sy1, 0px), 0) scaleX(1.9);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--sx, -28px), var(--sy2, 0px), 0) scaleX(0.45);
+  }
+}
+
+/* Lời nhắn tạm thời dùng đúng font Roboto gốc của YouTube */
+.ytdm-borrow-note {
+  position: absolute;
+  z-index: 62;
+  pointer-events: none;
+  white-space: nowrap;
+  font-family: "Roboto", "Arial", sans-serif;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+  color: rgba(241, 241, 241, 0.88);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  transform: translate3d(8px, -50%, 0);
+  filter: blur(4px);
+  transition:
+    opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ytdm-borrow-note.is-visible {
+  opacity: 1;
+  transform: translate3d(0, -50%, 0);
+  filter: blur(0px);
+}
+.ytdm-borrow-note.is-thanks {
+  opacity: 1;
+  color: rgba(255, 255, 255, 0.95);
+  transform: translate3d(0, -50%, 0);
+  filter: blur(0px);
+}
+.ytdm-borrow-note.is-fading-out {
+  opacity: 0;
+  transform: translate3d(-8px, -50%, 0);
+  filter: blur(4px);
+}
+
+/* ===== Highlight Heatmap trên thanh tua YouTube (hoạt động độc lập cả khi không cài KiraGlass) ===== */
+.ytdm-heatmap-wrap {
+  position: absolute;
+  left: var(--ytdm-hm-left, 12px);
+  width: var(--ytdm-hm-width, calc(100% - 24px));
+  bottom: var(--ytdm-hm-bar-bottom, 54px);
+  height: 28px;
+  pointer-events: none;
+  z-index: 38;
+  opacity: 0;
+  transform-origin: bottom center;
+  transform: scaleY(0.18) translateY(4px);
+  transition:
+    bottom 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* Khi thanh điều khiển YouTube tự ẩn (.ytp-autohide, không có KiraGlass ghim thanh):
+ * sóng nhiệt trượt mượt sát xuống mép dưới video và vẫn hiển thị trọn vẹn! */
+.html5-video-player.ytp-autohide:not(.yt-lg-pinned) .ytdm-heatmap-wrap {
+  bottom: 4px;
+}
+/* Khi bật "Luôn hiển thị sóng nhiệt" (is-pinned): luôn hiện dù thanh điều khiển ẩn hay hiện */
+.ytdm-heatmap-wrap.is-ready.is-pinned {
+  opacity: 0.84;
+  transform: scaleY(1) translateY(0);
+}
+/* Khi tắt ghim sóng nhiệt: tự động hiện trước đỉnh Top 1-2-3 năm giây và ẩn sau 3 giây */
+.ytdm-heatmap-wrap.is-ready.is-peak-peek {
+  opacity: 0.92;
+  transform: scaleY(1) translateY(0);
+}
+/* Khi rê chuột vào thanh tua: luôn hiện rõ mượt đồng bộ YouTube */
+.ytdm-heatmap-wrap.is-ready.is-hovering {
+  opacity: 0.96;
+  transform: scaleY(1) translateY(0);
+}
+/* Khi đang chạy dải sáng quét trái → phải (mới mở video hoặc vừa bật "Luôn hiển thị sóng nhiệt"):
+ * bỏ bước bật giãn dọc scaleY để sóng nhiệt chỉ lộ ra thuần theo vệt sáng trượt ngang! */
+.ytdm-heatmap-wrap.is-ready.is-sweeping.is-pinned,
+.ytdm-heatmap-wrap.is-ready.is-sweeping.is-hovering,
+.ytdm-heatmap-wrap.is-ready.is-sweeping.is-peak-peek {
+  transition: bottom 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+  opacity: 0.88;
+  transform: scaleY(1) translateY(0);
+}
+.ytdm-heatmap-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 0 4px rgba(130, 210, 255, 0.42));
+}
+.ytdm-heatmap-wrap.is-sweeping .ytdm-heatmap-svg {
+  animation: ytdm-heatmap-sweep 1s cubic-bezier(0.38, 0, 0.08, 1) both;
+}
+@keyframes ytdm-heatmap-sweep {
+  0% {
+    clip-path: inset(0 100% 0 0);
+  }
+  100% {
+    clip-path: inset(0 0% 0 0);
+  }
+}
+/* Tia phát sáng glow trượt theo đầu sóng heatmap khi vừa vẽ từ trái sang phải (1s theo Speed Graph AE) */
+.ytdm-heatmap-spark {
+  position: absolute;
+  left: 0;
+  bottom: -5px;
+  width: 64px;
+  height: 36px;
+  margin-left: -48px;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    radial-gradient(circle at 78% 72%, rgba(255, 255, 255, 1) 0%, rgba(190, 238, 255, 0.92) 22%, rgba(110, 205, 255, 0.42) 48%, transparent 74%),
+    linear-gradient(90deg, transparent 0%, rgba(150, 224, 255, 0.55) 68%, rgba(255, 255, 255, 0.95) 82%, transparent 100%);
+  filter: blur(2.5px);
+  mix-blend-mode: plus-lighter;
+  will-change: left, opacity, transform;
+}
+.ytdm-heatmap-wrap.is-sweeping .ytdm-heatmap-spark {
+  animation:
+    ytdm-heatmap-spark-move 1s cubic-bezier(0.38, 0, 0.08, 1) both,
+    ytdm-heatmap-spark-fade 1s ease-out both;
+}
+@keyframes ytdm-heatmap-spark-move {
+  0%   { left: 0%;   transform: scale(0.7); }
+  28%  { transform: scale(1.25); }
+  100% { left: 100%; transform: scale(0.85); }
+}
+@keyframes ytdm-heatmap-spark-fade {
+  0%   { opacity: 0; }
+  10%  { opacity: 1; }
+  78%  { opacity: 0.92; }
+  100% { opacity: 0; }
+}
+/* Chấm sáng trắng trượt trực tiếp trên đường sóng heatmap theo tiến độ video */
+.ytdm-heatmap-dot {
+  position: absolute;
+  left: 0%;
+  top: 96%;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ffffff;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 4;
+  opacity: 0;
+  box-shadow:
+    0 0 4px #ffffff,
+    0 0 10px rgba(175, 232, 255, 0.95),
+    0 0 18px rgba(100, 195, 255, 0.72);
+  transition: opacity 0.24s ease;
+  will-change: left, top;
+}
+.ytdm-heatmap-wrap.is-ready .ytdm-heatmap-dot {
+  opacity: 1;
+}
+.ytdm-heatmap-dot::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(220, 246, 255, 0.95);
+  box-shadow: 0 0 12px rgba(155, 228, 255, 0.9);
+  opacity: 0;
+  transform: scale(0.8);
+  pointer-events: none;
+}
+/* Điểm cao nhất của sóng nhiệt: chấm trắng loé sáng cực căng kèm vòng sóng lan tỏa rồi dịu dần về bình thường */
+.ytdm-heatmap-dot.is-peak-flare {
+  animation: ytdm-heatmap-dot-flare 1.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.ytdm-heatmap-dot.is-peak-flare::after {
+  animation: ytdm-heatmap-dot-ring 1.15s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes ytdm-heatmap-dot-flare {
+  0% {
+    transform: translate(-50%, -50%) scale(1.45);
+    filter: brightness(1.85);
+    box-shadow:
+      0 0 6px 2px #ffffff,
+      0 0 16px 5px rgba(255, 255, 255, 0.95),
+      0 0 32px 10px rgba(145, 226, 255, 0.9);
+  }
+  4% {
+    transform: translate(-50%, -50%) scale(2.55);
+    filter: brightness(2.6);
+    box-shadow:
+      0 0 8px 3px #ffffff,
+      0 0 22px 8px rgba(255, 255, 255, 0.98),
+      0 0 42px 14px rgba(145, 226, 255, 0.95),
+      0 0 68px 20px rgba(85, 195, 255, 0.75);
+  }
+  28% {
+    transform: translate(-50%, -50%) scale(1.65);
+    filter: brightness(1.7);
+    box-shadow:
+      0 0 6px 2px #ffffff,
+      0 0 16px 5px rgba(210, 242, 255, 0.92),
+      0 0 30px 9px rgba(115, 208, 255, 0.76);
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+    filter: brightness(1);
+    box-shadow:
+      0 0 4px #ffffff,
+      0 0 10px rgba(175, 232, 255, 0.95),
+      0 0 18px rgba(100, 195, 255, 0.72);
+  }
+}
+@keyframes ytdm-heatmap-dot-ring {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.9);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(5.6);
+  }
+}
+.ytdm-heatmap-tip {
+  position: absolute;
+  bottom: 42px;
+  left: 50%;
+  transform: translate3d(-50%, 5px, 0) scale(0.94);
+  max-width: min(320px, 68vw);
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(16, 18, 24, 0.86);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: #fff;
+  font: 500 12px/1.3 "Roboto", "Segoe UI", "Noto Sans", Arial, sans-serif;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.22s ease, transform 0.26s cubic-bezier(0.12, 1, 0.22, 1);
+}
+.ytdm-heatmap-tip.show {
+  opacity: 1;
   transform: translate3d(-50%, 0, 0) scale(1);
+}
+.ytdm-heatmap-tip-meta {
+  color: #7cc6ff;
+  font-weight: 700;
+  margin-right: 6px;
+}
+.ytdm-heatmap-tip-quote {
+  color: rgba(255, 255, 255, 0.92);
 }

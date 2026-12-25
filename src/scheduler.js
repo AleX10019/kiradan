@@ -144,6 +144,9 @@ class YtdmScheduleBuilder {
     this.consumed = comments.length;
     if (!batch.length) return 0;
     const o = this.opts;
+    const allowExtraTimed = !extraOnly || o.extraIncludeTimestamps !== false;
+    const allowExtraMedia = !extraOnly || o.extraIncludeMedia !== false;
+    const allowExtraText = !extraOnly || o.extraIncludeText !== false;
     const timed = [];
     const untimed = [];
     const specialExtra = [];
@@ -188,13 +191,15 @@ class YtdmScheduleBuilder {
         time: 0,
       };
       if (o.useTimestamps && ts.length >= 1) {
+        if (!allowExtraTimed) continue;
         item.time = Math.max(0.3, ts[0] + 0.4);
         item.timed = true;
         timed.push(item);
       } else if (extraOnly && (item.isHearted || item.isCreator || item.image)) {
-        specialExtra.push(item);
+        const keepSpecial = item.image ? allowExtraMedia : allowExtraText;
+        if (keepSpecial) specialExtra.push(item);
       } else {
-        untimed.push(item);
+        if (allowExtraText) untimed.push(item);
       }
     }
 
@@ -224,7 +229,7 @@ class YtdmScheduleBuilder {
 
     // Pha tải phụ nền: trộn thêm các bình luận đặc biệt (được tim / chủ kênh / ảnh GIF) vào dòng chạy
     if (extraOnly && specialExtra.length) {
-      const capSpecial = Math.max(4, Math.min(24, Math.round(this.N * 0.2)));
+      const capSpecial = Math.max(8, Math.min(48, Math.round(this.N * 0.25)));
       if (!this._specialExtraCount) this._specialExtraCount = 0;
       const soon = now + 1.2;
       for (const it of specialExtra) {
@@ -256,6 +261,24 @@ class YtdmScheduleBuilder {
         it.time = t;
         this.items.push(it);
         added++;
+      }
+    } else if (extraOnly && untimed.length) {
+      // Pha tải phụ nền: lấy thêm cả bình luận văn bản thường (ưu tiên nhiều like + rải đều từng đợt quét)
+      // để trộn thêm vào phần video phía trước mà không dồn hết vào vài trang đầu
+      const capTextExtra = Math.max(24, Math.min(450, Math.round(this.N * 0.45)));
+      if (!this._textExtraCount) this._textExtraCount = 0;
+      if (this._textExtraCount < capTextExtra) {
+        untimed.sort((a, b) => b.likes - a.likes);
+        const perBatch = Math.min(4, untimed.length, capTextExtra - this._textExtraCount);
+        const soon = now + 1.2;
+        const remain = Math.max(1, this.end - Math.max(this.start, soon));
+        for (let k = 0; k < perBatch; k++) {
+          const it = untimed[k];
+          it.time = Math.min(this.end - 0.5, Math.max(this.start, soon) + this.rng() * remain);
+          this.items.push(it);
+          this._textExtraCount++;
+          added++;
+        }
       }
     }
 

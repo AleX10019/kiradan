@@ -70,6 +70,7 @@ class YtdmSoundEngine {
     const files = [
       ['ghost', 'posted_comment_ghost.wav'],
       ['real', 'posted_comment_real.wav'],
+      ['peak', 'heatmap_peak.wav'],
       ['l0', 'letter_text_01.wav'],
       ['l1', 'letter_text_02.wav'],
       ['l2', 'letter_text_03.wav'],
@@ -257,6 +258,21 @@ class YtdmSoundEngine {
         sorted = sorted.map((d) => Math.max(0, d - spent));
         scheduleNow();
       });
+    }
+  }
+
+  /* Phát âm thanh điểm cao trào nhất của sóng nhiệt Heatmap (heatmap_peak.wav). */
+  playHeatmapPeak() {
+    const ctx = this._ensureContext();
+    if (!ctx) return;
+    const trigger = () => {
+      const buf = this.buffers.get('peak');
+      if (buf) this._playBuffer(buf, ctx.currentTime + 0.002, 1.15, 1.0);
+    };
+    if (this.buffers.has('peak')) {
+      trigger();
+    } else {
+      this.warmUp().then(trigger);
     }
   }
 }

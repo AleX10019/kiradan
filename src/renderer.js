@@ -69,14 +69,33 @@ class YtdmRenderer {
     this._lastTickTs = 0;
     this._lastVideoTime = video.currentTime || 0;
     this._displayTime = this._lastVideoTime;
-    this._seekAnim = null;
+    this._displayVel = 0;
+    this._scrubActive = false;
+    this._keepPinnedOnSeekUntil = 0;
+    this._lastGpuScanMs = 0;
+    this._lastGpuPlaying = null;
+    this._lastGpuRate = 1;
+    this._pausedAtT = NaN;
+    this._forceTickOnce = true;
 
     this._onSeeking = () => {
+      this._forceTickOnce = true;
       const targetT = this.video.currentTime || 0;
       const prevT = Number.isFinite(this._displayTime) ? this._displayTime : this._lastVideoTime;
       const jump = targetT - prevT;
-      this.closePinned(true);
-      for (const e of this.els.values()) {
+      const keepPinned = Boolean(this.pinnedKey && performance.now() < (this._keepPinnedOnSeekUntil || 0));
+      if (!keepPinned) {
+        this.closePinned(true);
+      }
+      let layoutDirty = false;
+      for (const [key, e] of this.els) {
+        if (keepPinned && key === this.pinnedKey) continue;
+        this._stopGpuAnim(e, prevT, false);
+        // Lưu lại vị trí thả lần cuối trước khi reset để tua đi tua lại vẫn bay đúng vị trí đó
+        if (e.engaged && !e.inPanel && e.movedByUser) {
+          this._commitEntryPosition(e, prevT, false);
+          layoutDirty = true;
+        }
         e.engaged = false;
         e.hovered = false;
         e.dragging = false;
@@ -94,19 +113,26 @@ class YtdmRenderer {
         e.curScale = e.rec ? e.rec.scale : 1;
         e.xShift = 0;
         e.yShift = 0;
+        e._hasLag = false;
         e.el.style.removeProperty('--ytdm-lag-x');
         e.el.style.removeProperty('--ytdm-lag-y');
-        e.el.classList.remove('ytdm-hovered', 'ytdm-pinned', 'ytdm-replies-open', 'ytdm-dragging', 'ytdm-in-panel', 'ytdm-jiggle');
+        e.el.classList.remove('ytdm-hovered', 'ytdm-pinned', 'ytdm-replies-open', 'ytdm-dragging', 'ytdm-in-panel', 'ytdm-jiggle', 'ytdm-has-lag');
       }
-      if (Math.abs(jump) >= 0.45) {
-        const MAX_JUMP = 14;
-        const fromT = Math.abs(jump) > MAX_JUMP
-          ? targetT - Math.sign(jump) * MAX_JUMP
-          : prevT;
-        this._seekAnim = { fromT, toT: targetT, startMs: performance.now(), durMs: 420 };
+      if (layoutDirty && this.layout.length > 1) {
+        this.layout.sort((a, b) => a.t0 - b.t0);
+      }
+      if (Math.abs(jump) >= 0.35) {
+        const MAX_VISUAL_GAP = 26;
+        if (Math.abs(jump) > MAX_VISUAL_GAP) {
+          this._displayTime = targetT - Math.sign(jump) * MAX_VISUAL_GAP;
+        }
+        // Giữ nguyên vận tốc quán tính (_displayVel) để khi spam tua <10s / >10s hoặc đổi hướng đột ngột
+        // các comment lướt theo đường cong non-linear liên tục không hề bị khựng hay reset!
+        this._scrubActive = true;
       } else {
-        this._seekAnim = null;
+        this._scrubActive = false;
         this._displayTime = targetT;
+        this._displayVel = 0;
       }
       this._lastVideoTime = targetT;
       this._mergeDeferred();
@@ -184,6 +210,7 @@ class YtdmRenderer {
     st.setProperty('--ytdm-name', nameSize.toFixed(2) + 'px');
     st.setProperty('--ytdm-avatar', avatar.toFixed(2) + 'px');
     st.setProperty('--ytdm-media', this.mediaH.toFixed(2) + 'px');
+    this._geomSig = `${font.toFixed(2)}|${nameSize.toFixed(2)}|${avatar.toFixed(2)}|${this.mediaH.toFixed(1)}|${s.showAvatar ? 1 : 0}|${s.showName ? 1 : 0}`;
 
     if (skipRelayout) return;
     // Kích thước đổi thì mọi vị trí đều đổi → ghép luôn các bình luận đang chờ.
@@ -202,10 +229,13 @@ class YtdmRenderer {
     list = list || [];
     if (progressive && this.schedule.length) {
       const t = this.video.currentTime || 0;
+      const prevLen = this.schedule.length;
       const known = new Set(this.schedule.map((x) => x.id));
       const accepted = list.filter((it) => known.has(it.id) || it.time > t + 0.5);
       this.fullSchedule = accepted.length === list.length ? null : list;
       this.schedule = accepted;
+      // Nếu đợt tải nền mới chỉ chứa bình luận ở quá khứ (không thêm mục nào phía trước) → bỏ qua relayout O(N)!
+      if (accepted.length === prevLen && this.layout.length > 0) return;
     } else {
       this.schedule = list;
       this.fullSchedule = null;
@@ -227,6 +257,8 @@ class YtdmRenderer {
   }
 
   _geom(it) {
+    const sig = this._geomSig || '';
+    if (it._geomCache && it._geomCacheSig === sig) return it._geomCache;
     const s = this.settings;
     const ctx = this.ctx;
     const f = this.font;
@@ -251,7 +283,10 @@ class YtdmRenderer {
     }
     const hasHead = (s.showAvatar && it.avatar) || (s.showName && it.author);
     const h = (hasHead ? this.headH : 0) + (it.text ? this.textH : 0) + (it.image ? mh + f * 0.18 : 0);
-    return { w: Math.max(tw, hw, mw) + f * 0.25, h, mw, mh };
+    const res = { w: Math.max(tw, hw, mw) + f * 0.25, h, mw, mh };
+    it._geomCache = res;
+    it._geomCacheSig = sig;
+    return res;
   }
 
   _span(h) {
@@ -282,6 +317,7 @@ class YtdmRenderer {
 
   /* ---------- Tính trước quỹ đạo ---------- */
   relayout() {
+    this._forceTickOnce = true;
     this.layout = [];
     this.maxDur = 0;
     if (!this.W) return;
@@ -637,6 +673,7 @@ class YtdmRenderer {
       if (s.showAvatar && it.avatar) {
         const img = document.createElement('img');
         img.className = 'ytdm-avatar';
+        img.draggable = false;
         img.decoding = 'async';
         img.alt = '';
         img.src = it.avatar.startsWith('//') ? 'https:' + it.avatar : it.avatar;
@@ -654,19 +691,20 @@ class YtdmRenderer {
       target.appendChild(head);
     }
 
-    if (it.text) {
+    const flyingText = (it.translatedText ? it.translatedText.replace(/\s+/g, ' ').trim() : '') || it.text;
+    if (flyingText) {
       const text = document.createElement('div');
       text.className = 'ytdm-text';
       if (rec.mine && rec.intro) {
         // Tách từng ký tự để bay lơ lửng phát sáng từng chữ cái (n / i / c / e)
-        for (const ch of Array.from(it.text)) {
+        for (const ch of Array.from(flyingText)) {
           const sp = document.createElement('span');
           sp.className = 'ytdm-char';
           sp.textContent = ch === ' ' ? '\u00A0' : ch;
           text.appendChild(sp);
         }
       } else {
-        text.textContent = it.text;
+        text.textContent = flyingText;
       }
       target.appendChild(text);
     }
@@ -674,6 +712,7 @@ class YtdmRenderer {
     if (it.image && rec.g) {
       const img = document.createElement('img');
       img.className = 'ytdm-media';
+      img.draggable = false;
       img.decoding = 'async';
       img.alt = '';
       img.style.width = rec.g.mw.toFixed(1) + 'px';
@@ -744,6 +783,7 @@ class YtdmRenderer {
     const repBtn = document.createElement('button');
     repBtn.type = 'button';
     repBtn.className = 'ytdm-replies-btn';
+    repBtn.setAttribute('data-yt-lg-pill', '1');
     const repCount = Number(it.replyCount) || 0;
     if (repCount <= 0 && !it.repliesToken) repBtn.hidden = true;
     const repLabel = document.createElement('span');
@@ -758,6 +798,7 @@ class YtdmRenderer {
     const replyBtn = document.createElement('button');
     replyBtn.type = 'button';
     replyBtn.className = 'ytdm-reply-btn';
+    replyBtn.setAttribute('data-yt-lg-pill', '1');
     replyBtn.title = this._tr('btnReply');
     replyBtn.setAttribute('aria-label', this._tr('btnReply'));
     replyBtn.appendChild(this._buildReplyIcon());
@@ -803,11 +844,13 @@ class YtdmRenderer {
     el.style.zIndex = String(10 + Math.round(rec.z * 100));
     el.style.setProperty('--ytdm-depth', (0.62 + 0.38 * rec.z).toFixed(3));
     const dofStrength = Math.max(0.5, Math.min(6, Number(this.settings.dofBlur) || 2.2));
-    const blurVal = this.settings.depthOfField !== false && rec.z < 0.99
+    const rawBlur = this.settings.depthOfField !== false && rec.z < 0.99
       ? (1 - rec.z) * dofStrength
       : 0;
-    if (blurVal > 0.15) {
-      el.style.setProperty('--ytdm-dof-blur', blurVal.toFixed(2) + 'px');
+    // Lượng tử hóa mức blur theo bậc 0.5px để GPU tái sử dụng kernel blur tối ưu hơn
+    const blurVal = rawBlur >= 0.4 ? Math.round(rawBlur * 2) * 0.5 : 0;
+    if (blurVal >= 0.5) {
+      el.style.setProperty('--ytdm-dof-blur', blurVal.toFixed(1) + 'px');
       el.classList.add('ytdm-has-dof');
     }
     const card = document.createElement('div');
@@ -831,6 +874,11 @@ class YtdmRenderer {
       });
     }
 
+    // Chặn hành vi kéo ảnh mặc định của trình duyệt để kéo trực tiếp trên ảnh/GIF vẫn kéo mượt bình luận
+    el.addEventListener('dragstart', (e) => {
+      e.preventDefault();
+    });
+
     // Kéo giữ để di chuyển/ném vật lý (có hiệu ứng trễ từng lớp) + Click ngắn để dừng mượt & hiện thông tin
     let drag = null;
     const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -839,6 +887,9 @@ class YtdmRenderer {
       if (e.button !== 0) return;
       e.stopPropagation();
       if (e.target && e.target.closest('button, a, input')) return;
+      // Chuyển mượt từ GPU Compositor về JS chính xác từng sub-pixel ngay khoảnh khắc chạm tay
+      this._stopGpuAnim(entry, this._displayTime, true);
+      this._forceTickOnce = true;
       drag = {
         pointerId: e.pointerId,
         startX: e.clientX,
@@ -900,6 +951,7 @@ class YtdmRenderer {
       }
 
       entry.dragging = false;
+      entry.movedByUser = true;
       el.classList.remove('ytdm-dragging');
 
       // Nếu đã quá 90ms kể từ lần di chuột cuối → giảm vận tốc ném (người dùng dừng tay trước khi thả)
@@ -921,6 +973,8 @@ class YtdmRenderer {
         entry.throwing = speed > 18;
         entry.speedMul = 0; // tăng tốc dần mượt hòa vào vận tốc bay ngang sau cú trượt
       }
+      // Neo ngay tọa độ thả vào trục thời gian (rec.t0, rec.t1, rec.y) để tua đi tua lại vẫn bay đúng chỗ vừa thả
+      this._commitEntryPosition(entry, this._displayTime, true);
     };
 
     el.addEventListener('pointerup', (e) => finishDrag(e, false));
@@ -1014,18 +1068,154 @@ class YtdmRenderer {
     }
   }
 
+  _dismissYouTubeContextMenu() {
+    const ytMenus = document.querySelectorAll('.ytp-contextmenu:not(.ytdm-ctx-menu):not(.ytdm-replies-panel)');
+    let hadVisible = false;
+    for (const m of ytMenus) {
+      if (m.style.display !== 'none' && (m.offsetWidth > 0 || m.offsetHeight > 0)) {
+        hadVisible = true;
+        m.style.display = 'none';
+      }
+    }
+    if (hadVisible) {
+      try {
+        document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window }));
+      } catch (_) { /* ignore */ }
+    }
+  }
+
   _pinEntry(entry) {
+    this._dismissYouTubeContextMenu();
+    this._stopGpuAnim(entry, this._displayTime, true);
+    this._forceTickOnce = true;
     if (this.pinnedKey && this.pinnedKey !== entry.rec.key) {
       this.closePinned(false);
     }
     this._ensureControlsMounted(entry);
+    const it = entry.rec && entry.rec.item;
+    const textEl = entry.el && entry.el.querySelector('.ytdm-text');
+    if (it && textEl) {
+      this._renderRichText(textEl, it.translatedText || it.fullText || it.text || '');
+    }
     this.pinnedKey = entry.rec.key;
     entry.pinned = true;
     entry.engaged = true;
     // Ép reflow 1 lần ngay sau khi lazy-mount để các nút bung mượt theo curve ảnh 2
     void entry.el.offsetWidth;
     entry.el.classList.add('ytdm-hovered', 'ytdm-pinned');
+    this.layer.classList.add('ytdm-has-pinned');
+    this.player.classList.add('ytdm-has-pinned');
+    this._notifyPinnedChange(true);
     this._clampEntryViewport(entry);
+  }
+
+  _notifyPinnedChange(active) {
+    if (!this.player) return;
+    try {
+      this.player.dispatchEvent(new CustomEvent('yt-danmaku-pinned-change', {
+        bubbles: true,
+        detail: { active: !!active },
+      }));
+    } catch (_) { /* ignore */ }
+  }
+
+  _parseTimestampSec(token) {
+    if (!token) return -1;
+    const parts = String(token).split(':').map((n) => parseInt(n, 10));
+    if (parts.some((n) => !Number.isFinite(n) || n < 0)) return -1;
+    let sec = -1;
+    if (parts.length === 2) {
+      if (parts[1] >= 60) return -1;
+      sec = parts[0] * 60 + parts[1];
+    } else if (parts.length === 3) {
+      if (parts[1] >= 60 || parts[2] >= 60) return -1;
+      sec = parts[0] * 3600 + parts[1] * 60 + parts[2];
+    } else {
+      return -1;
+    }
+    const dur = this.video && Number.isFinite(this.video.duration) && this.video.duration > 0
+      ? this.video.duration
+      : Infinity;
+    if (sec > dur + 1) return -1;
+    return sec;
+  }
+
+  _seekFromComment(sec) {
+    if (!this.video || !Number.isFinite(sec) || sec < 0) return;
+    const dur = Number.isFinite(this.video.duration) && this.video.duration > 0
+      ? this.video.duration
+      : Infinity;
+    const clamped = Math.max(0, Math.min(dur, sec));
+    // Giữ nguyên bình luận đang ghim / hộp chuột phải / hộp phản hồi khi bấm tua mốc thời gian
+    this._keepPinnedOnSeekUntil = performance.now() + 1000;
+    try {
+      this.video.currentTime = clamped;
+    } catch (_) { /* ignore */ }
+  }
+
+  _renderRichText(container, text) {
+    if (!container) return;
+    const str = String(text || '');
+    container.textContent = '';
+    if (!str) return;
+
+    // Nhận diện đồng thời URL (http/https) và dấu mốc thời gian (0:15, 1:23:45)
+    const tokenRe = /(https?:\/\/[^\s<>"'`]+)|((?:^|[^\w:/])((?:\d{1,2}:)?\d{1,2}:\d{2})(?![\w:]))/g;
+    let lastIdx = 0;
+    let m;
+    while ((m = tokenRe.exec(str))) {
+      const fullMatch = m[0];
+      const matchStart = m.index;
+
+      if (m[1]) {
+        if (matchStart > lastIdx) {
+          container.appendChild(document.createTextNode(str.slice(lastIdx, matchStart)));
+        }
+        let rawUrl = m[1];
+        let trailing = '';
+        while (rawUrl.length > 8 && /[),.;!?]$/.test(rawUrl)) {
+          trailing = rawUrl.slice(-1) + trailing;
+          rawUrl = rawUrl.slice(0, -1);
+        }
+        const a = document.createElement('a');
+        a.className = 'ytdm-rich-link';
+        a.href = rawUrl;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = rawUrl;
+        a.addEventListener('pointerdown', (e) => e.stopPropagation());
+        a.addEventListener('click', (e) => e.stopPropagation());
+        container.appendChild(a);
+        if (trailing) container.appendChild(document.createTextNode(trailing));
+        lastIdx = matchStart + fullMatch.length;
+      } else if (m[3]) {
+        const tsText = m[3];
+        const prefixLen = fullMatch.length - tsText.length;
+        const tsStart = matchStart + prefixLen;
+        const sec = this._parseTimestampSec(tsText);
+        if (sec >= 0) {
+          if (tsStart > lastIdx) {
+            container.appendChild(document.createTextNode(str.slice(lastIdx, tsStart)));
+          }
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'ytdm-rich-ts';
+          btn.dataset.sec = String(sec);
+          btn.textContent = tsText;
+          btn.addEventListener('pointerdown', (e) => e.stopPropagation());
+          btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            this._seekFromComment(sec);
+          });
+          container.appendChild(btn);
+          lastIdx = tsStart + tsText.length;
+        }
+      }
+    }
+    if (lastIdx < str.length) {
+      container.appendChild(document.createTextNode(str.slice(lastIdx)));
+    }
   }
 
   _buildCtxIcon(kind) {
@@ -1060,6 +1250,20 @@ class YtdmRenderer {
       const p = document.createElementNS(NS, 'path');
       p.setAttribute('d', 'M9 8L4 12.5L9 17M4.5 12.5H14.5C17.54 12.5 20 14.74 20 17.5V18.5');
       svg.appendChild(p);
+    } else if (kind === 'translate') {
+      const p1 = document.createElementNS(NS, 'path');
+      p1.setAttribute('d', 'M4 6h9M8.5 4v2m-2.5 0c0 4 2.5 7 6 8.5M11 6c-.5 3.5-3 6.5-6.5 8.5');
+      const p2 = document.createElementNS(NS, 'path');
+      p2.setAttribute('d', 'M13.5 19l3.25-8L20 19m-5.4-2.5h4.3');
+      svg.append(p1, p2);
+    } else if (kind === 'back') {
+      const p = document.createElementNS(NS, 'path');
+      p.setAttribute('d', 'M15 6l-6 6 6 6');
+      svg.appendChild(p);
+    } else if (kind === 'reset') {
+      const p = document.createElementNS(NS, 'path');
+      p.setAttribute('d', 'M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5');
+      svg.appendChild(p);
     }
     return svg;
   }
@@ -1092,6 +1296,38 @@ class YtdmRenderer {
     }
   }
 
+  _wrapProgressiveScroll(scrollEl, extraClass = '') {
+    const wrap = document.createElement('div');
+    wrap.className = 'ytdm-pblur-wrap' + (extraClass ? ' ' + extraClass : '');
+    const topEdge = document.createElement('div');
+    topEdge.className = 'ytdm-pblur-edge ytdm-pblur-top';
+    topEdge.setAttribute('aria-hidden', 'true');
+    const botEdge = document.createElement('div');
+    botEdge.className = 'ytdm-pblur-edge ytdm-pblur-bottom';
+    botEdge.setAttribute('aria-hidden', 'true');
+
+    const update = () => {
+      wrap.hidden = !!scrollEl.hidden;
+      if (scrollEl.hidden) {
+        wrap.classList.remove('has-top', 'has-bottom');
+        return;
+      }
+      const st = scrollEl.scrollTop;
+      const ch = scrollEl.clientHeight;
+      const sh = scrollEl.scrollHeight;
+      const scrollable = sh > ch + 2;
+      wrap.classList.toggle('has-top', scrollable && st > 2);
+      wrap.classList.toggle('has-bottom', scrollable && (st + ch < sh - 2));
+    };
+    scrollEl._updateProgressiveBlur = () => {
+      update();
+      requestAnimationFrame(update);
+    };
+    scrollEl.addEventListener('scroll', update, { passive: true });
+    wrap.append(scrollEl, topEdge, botEdge);
+    return wrap;
+  }
+
   _ensureContextMenu() {
     if (this.ctxMenu && this.ctxMenu.isConnected) return this.ctxMenu;
     const menu = document.createElement('div');
@@ -1114,19 +1350,135 @@ class YtdmRenderer {
     meta.className = 'ytdm-ctx-meta';
     const previewText = document.createElement('div');
     previewText.className = 'ytdm-ctx-text';
+    const previewTextWrap = this._wrapProgressiveScroll(previewText, 'ytdm-pblur-ctx');
     const previewMedia = document.createElement('img');
     previewMedia.className = 'ytdm-ctx-media';
     previewMedia.decoding = 'async';
     previewMedia.alt = '';
     previewMedia.hidden = true;
-    header.append(meta, previewText, previewMedia);
+    header.append(meta, previewTextWrap, previewMedia);
 
-    const list = document.createElement('div');
-    list.className = 'ytp-panel-menu';
-    menu.append(header, list);
+    const viewport = document.createElement('div');
+    viewport.className = 'ytdm-ctx-viewport';
+    const mainList = document.createElement('div');
+    mainList.className = 'ytdm-ctx-page ytdm-ctx-page-main';
+    const langList = document.createElement('div');
+    langList.className = 'ytdm-ctx-page ytdm-ctx-page-lang';
+    viewport.append(mainList, langList);
+
+    menu.append(header, viewport);
     this.player.appendChild(menu);
     this.ctxMenu = menu;
     return menu;
+  }
+
+  _setCtxSubmenuView(menu, isLang, animate = true) {
+    if (!menu) return;
+    const viewport = menu.querySelector('.ytdm-ctx-viewport');
+    const mainList = menu.querySelector('.ytdm-ctx-page-main');
+    const langList = menu.querySelector('.ytdm-ctx-page-lang');
+    const activePage = isLang ? langList : mainList;
+    if (!viewport || !activePage) return;
+
+    if (!animate) {
+      viewport.style.transition = 'none';
+      if (mainList) mainList.style.transition = 'none';
+      if (langList) langList.style.transition = 'none';
+    }
+    menu.classList.toggle('is-lang-view', !!isLang);
+    const targetH = Math.max(38, activePage.scrollHeight || activePage.offsetHeight || 0);
+    viewport.style.height = targetH + 'px';
+
+    if (!animate) {
+      void viewport.offsetHeight;
+      viewport.style.transition = '';
+      if (mainList) mainList.style.transition = '';
+      if (langList) langList.style.transition = '';
+    } else {
+      this._notifyRepliesPanelState(true, true, isLang ? 1 : -1, 0);
+      if (isLang && langList) {
+        this._staggerCascadeIn(langList.querySelectorAll('.ytdm-ctx-item'), {
+          dx: 14,
+          dy: 0,
+          blur: 5,
+          staggerMs: 22,
+          baseDelayMs: 16,
+          duration: 320,
+        });
+      }
+    }
+  }
+
+  _staggerCascadeIn(nodes, opts = {}) {
+    if (!this._hasKiraGlass() || !nodes || !nodes.length) return;
+    const dx = opts.dx || 0;
+    const dy = opts.dy != null ? opts.dy : -16;
+    const blur = opts.blur != null ? opts.blur : 6;
+    const staggerMs = opts.staggerMs != null ? opts.staggerMs : 28;
+    const baseDelayMs = opts.baseDelayMs != null ? opts.baseDelayMs : 24;
+    const duration = opts.duration != null ? opts.duration : 360;
+    const scale = opts.scale != null ? opts.scale : 0.96;
+    const list = Array.from(nodes);
+    list.forEach((el, idx) => {
+      if (!el || typeof el.animate !== 'function') return;
+      const delay = baseDelayMs + Math.min(idx, 9) * staggerMs;
+      try {
+        el.animate(
+          [
+            {
+              opacity: 0,
+              filter: `blur(${blur}px)`,
+              transform: `translate3d(${dx}px, ${dy}px, 0) scale(${scale})`,
+            },
+            {
+              opacity: 1,
+              filter: 'blur(0px)',
+              transform: 'translate3d(0, 0, 0) scale(1)',
+            },
+          ],
+          {
+            duration,
+            delay,
+            easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+            fill: 'backwards',
+          },
+        );
+      } catch (_) { /* ignore */ }
+    });
+  }
+
+  _animateCtxTextChange(previewText, renderFn) {
+    if (!previewText) return;
+    const wrap = previewText.parentElement && previewText.parentElement.classList.contains('ytdm-pblur-wrap')
+      ? previewText.parentElement
+      : previewText;
+    const oldH = wrap.getBoundingClientRect().height;
+    wrap.style.transition = 'none';
+    wrap.style.height = '';
+    renderFn();
+    if (previewText._updateProgressiveBlur) previewText._updateProgressiveBlur();
+    const newH = wrap.getBoundingClientRect().height;
+
+    if (oldH > 0 && Math.abs(newH - oldH) > 2) {
+      if (wrap._expandTimer) {
+        clearTimeout(wrap._expandTimer);
+        wrap._expandTimer = 0;
+      }
+      wrap.style.height = oldH.toFixed(1) + 'px';
+      void wrap.offsetHeight;
+      wrap.style.transition = '';
+      wrap.style.height = newH.toFixed(1) + 'px';
+      const expandDir = newH > oldH ? 1 : -1;
+      this._notifyRepliesPanelState(true, true, 0, expandDir);
+      wrap._expandTimer = setTimeout(() => {
+        wrap._expandTimer = 0;
+        wrap.style.height = '';
+        if (previewText._updateProgressiveBlur) previewText._updateProgressiveBlur();
+      }, 420);
+    } else {
+      wrap.style.transition = '';
+      this._notifyRepliesPanelState(true, false, 0, 0);
+    }
   }
 
   _hideContextMenu() {
@@ -1157,6 +1509,9 @@ class YtdmRenderer {
 
   _openContextMenu(entry, clientX, clientY) {
     if (!entry || !entry.rec) return;
+    this._dismissYouTubeContextMenu();
+    this._stopGpuAnim(entry, this._displayTime, true);
+    this._forceTickOnce = true;
     const it = entry.rec.item;
 
     if (this.pinnedKey && this.pinnedKey !== entry.rec.key) {
@@ -1188,10 +1543,13 @@ class YtdmRenderer {
     entry.el.classList.add('ytdm-pinned', 'ytdm-in-panel');
 
     const menu = this._ensureContextMenu();
+    menu.classList.remove('is-lang-view');
     const meta = menu.querySelector('.ytdm-ctx-meta');
     const previewText = menu.querySelector('.ytdm-ctx-text');
-    const list = menu.querySelector('.ytp-panel-menu');
+    const list = menu.querySelector('.ytdm-ctx-page-main');
+    const langList = menu.querySelector('.ytdm-ctx-page-lang');
     list.textContent = '';
+    if (langList) langList.textContent = '';
 
     // Dựng phần đầu hộp chuột phải: chính Avatar + Tên + Huy hiệu + Thời gian + Nội dung bình luận gốc
     if (meta) {
@@ -1219,9 +1577,11 @@ class YtdmRenderer {
       }
     }
     if (previewText) {
-      const fullTxt = it.fullText || it.text || '';
-      previewText.textContent = fullTxt;
+      const fullTxt = it.translatedText || it.fullText || it.text || '';
+      this._renderRichText(previewText, fullTxt);
       previewText.hidden = !fullTxt;
+      previewText.scrollTop = 0;
+      if (previewText._updateProgressiveBlur) previewText._updateProgressiveBlur();
     }
     const previewMedia = menu.querySelector('.ytdm-ctx-media');
     if (previewMedia) {
@@ -1253,7 +1613,19 @@ class YtdmRenderer {
 
       const content = document.createElement('div');
       content.className = 'ytp-menuitem-content';
-      if (opts.badge) content.textContent = opts.badge;
+      if (opts.chevron) {
+        const chev = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        chev.setAttribute('viewBox', '0 0 24 24');
+        chev.setAttribute('aria-hidden', 'true');
+        chev.classList.add('ytdm-ctx-chevron');
+        const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        p.setAttribute('d', 'M9.29 6.71a1 1 0 0 0 0 1.41L13.17 12l-3.88 3.88a1 1 0 1 0 1.41 1.41l4.59-4.59a1 1 0 0 0 0-1.41L10.7 6.7a1 1 0 0 0-1.41.01z');
+        p.setAttribute('fill', 'currentColor');
+        chev.appendChild(p);
+        content.appendChild(chev);
+      } else if (opts.badge) {
+        content.textContent = opts.badge;
+      }
 
       row.append(ic, lbl, content);
       row.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -1330,7 +1702,117 @@ class YtdmRenderer {
       );
     }
 
-    // 4. Báo vi phạm (mượn trực tiếp hộp thoại Báo cáo chính chủ của YouTube; ẩn với Ghost Comment ảo)
+    // 5. Dịch bình luận (trượt ngang sang menu chọn 5 ngôn ngữ của Extension)
+    if (copyableText && langList) {
+      const buildLangSubmenu = () => {
+        langList.textContent = '';
+        const addLangRow = (iconEl, labelText, onClick, opts = {}) => {
+          const row = document.createElement('div');
+          row.className = 'ytp-menuitem ytdm-ctx-item'
+            + (opts.isBack ? ' ytdm-ctx-back' : '')
+            + (opts.active ? ' is-active' : '');
+          row.setAttribute('role', 'menuitem');
+          row.tabIndex = 0;
+          const ic = document.createElement('div');
+          ic.className = 'ytp-menuitem-icon';
+          if (iconEl) ic.appendChild(iconEl);
+          const lbl = document.createElement('div');
+          lbl.className = 'ytp-menuitem-label';
+          lbl.textContent = labelText;
+          const cnt = document.createElement('div');
+          cnt.className = 'ytp-menuitem-content';
+          if (opts.badge) cnt.textContent = opts.badge;
+          row.append(ic, lbl, cnt);
+          row.addEventListener('pointerdown', (e) => e.stopPropagation());
+          row.addEventListener('click', (e) => {
+            e.stopPropagation();
+            onClick();
+          });
+          langList.appendChild(row);
+        };
+
+        addLangRow(this._buildCtxIcon('back'), this._tr('ctxTranslateTo'), () => {
+          this._setCtxSubmenuView(menu, false, true);
+        }, { isBack: true });
+
+        const langs = [
+          { code: 'vi', label: 'Tiếng Việt' },
+          { code: 'en', label: 'English' },
+          { code: 'ja', label: '日本語' },
+          { code: 'zh', label: '简体中文' },
+          { code: 'ko', label: '한국어' },
+        ];
+        for (const lg of langs) {
+          addLangRow(
+            this._buildCtxIcon('translate'),
+            lg.label,
+            async () => {
+              this._setCtxSubmenuView(menu, false, true);
+              if (!this.handlers.onTranslate) return;
+              if (previewText) {
+                this._animateCtxTextChange(previewText, () => {
+                  previewText.textContent = this._tr('ctxTranslating');
+                });
+              }
+              const res = await this.handlers.onTranslate(copyableText, lg.code);
+              if (res && res.ok && res.translatedText) {
+                it.translatedText = res.translatedText;
+                it.translatedLang = lg.code;
+                if (previewText && this._ctxMenuKey === entry.rec.key) {
+                  this._animateCtxTextChange(previewText, () => {
+                    this._renderRichText(previewText, res.translatedText);
+                  });
+                }
+                const liveTextEl = entry.el && entry.el.querySelector('.ytdm-text');
+                if (liveTextEl) {
+                  if (entry.pinned && !entry.inPanel) this._renderRichText(liveTextEl, res.translatedText);
+                  else liveTextEl.textContent = res.translatedText.replace(/\s+/g, ' ').trim();
+                }
+                this._syncEntryTranslatedMetrics(entry);
+                buildLangSubmenu();
+              } else if (previewText && this._ctxMenuKey === entry.rec.key) {
+                this._animateCtxTextChange(previewText, () => {
+                  this._renderRichText(previewText, it.translatedText || copyableText);
+                });
+              }
+            },
+            { active: it.translatedLang === lg.code, badge: it.translatedLang === lg.code ? '✓' : '' },
+          );
+        }
+
+        if (it.translatedText) {
+          addLangRow(this._buildCtxIcon('reset'), this._tr('ctxShowOriginal'), () => {
+            it.translatedText = '';
+            it.translatedLang = '';
+            if (previewText) {
+              this._animateCtxTextChange(previewText, () => {
+                this._renderRichText(previewText, copyableText);
+              });
+            }
+            const liveTextEl = entry.el && entry.el.querySelector('.ytdm-text');
+            if (liveTextEl) {
+              if (entry.pinned && !entry.inPanel) this._renderRichText(liveTextEl, it.fullText || it.text || copyableText);
+              else liveTextEl.textContent = it.text || copyableText;
+            }
+            this._syncEntryTranslatedMetrics(entry);
+            buildLangSubmenu();
+            this._setCtxSubmenuView(menu, false, true);
+          });
+        }
+      };
+      buildLangSubmenu();
+
+      addItem(
+        this._buildCtxIcon('translate'),
+        this._tr('ctxTranslate'),
+        () => {
+          this._setCtxSubmenuView(menu, true, true);
+        },
+        { active: !!it.translatedText, chevron: true },
+      );
+    }
+
+    // 6. Báo vi phạm (mượn trực tiếp hộp thoại Báo cáo chính chủ của YouTube; ẩn với Ghost Comment ảo)
     if (!it.isVirtual) {
       addItem(this._buildCtxIcon('flag'), this._tr('ctxReport'), () => {
         this.closePinned(false);
@@ -1377,6 +1859,8 @@ class YtdmRenderer {
 
     // Hiển thị & định vị gọn trong khung player tại vị trí chuột phải
     menu.style.display = 'block';
+    this._setCtxSubmenuView(menu, false, false);
+    if (previewText && previewText._updateProgressiveBlur) previewText._updateProgressiveBlur();
     const pr = this.player.getBoundingClientRect();
     const mw = Math.max(240, menu.offsetWidth || 280);
     const mh = Math.max(160, menu.offsetHeight || 260);
@@ -1404,15 +1888,24 @@ class YtdmRenderer {
         media: '.ytdm-ctx-media',
       }, 24);
     }
+    // Hiệu ứng iOS 27 (khi bật KiraGlass): từng nút tùy chọn trượt dải từ hộp comment xuống kèm mờ blur tan nhanh
+    this._staggerCascadeIn(list.querySelectorAll('.ytdm-ctx-item'), {
+      dx: 0,
+      dy: -16,
+      blur: 6,
+      staggerMs: 30,
+      baseDelayMs: 34,
+      duration: 360,
+    });
   }
 
-  _notifyRepliesPanelState(open, bump = false) {
+  _notifyRepliesPanelState(open, bump = false, dir = 0, expandDir = 0) {
     if (!this.player) return;
     this.player.classList.toggle('ytdm-replies-panel-open', !!open);
     try {
       this.player.dispatchEvent(new CustomEvent(bump ? 'yt-danmaku-replies-bump' : 'yt-danmaku-replies-change', {
         bubbles: true,
-        detail: { open: !!open },
+        detail: { open: !!open, dir, expandDir },
       }));
     } catch (_) { /* ignore */ }
   }
@@ -1432,9 +1925,13 @@ class YtdmRenderer {
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', this._tr('repliesCount', { n: '' }).trim());
 
-    // Chỉ chặn click/dblclick để không pause/fullscreen video; để pointerdown bubble cho KiraGlass kéo giãn đàn hồi!
-    for (const ev of ['click', 'dblclick']) {
-      panel.addEventListener(ev, (e) => e.stopPropagation());
+    // Chỉ chặn click/dblclick/contextmenu để không pause/fullscreen hoặc bật menu chuột phải video đè mất kính;
+    // để pointerdown bubble cho KiraGlass kéo giãn đàn hồi!
+    for (const ev of ['click', 'dblclick', 'contextmenu']) {
+      panel.addEventListener(ev, (e) => {
+        if (ev === 'contextmenu') e.preventDefault();
+        e.stopPropagation();
+      });
     }
     panel.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
 
@@ -1460,6 +1957,7 @@ class YtdmRenderer {
 
     const parentText = document.createElement('div');
     parentText.className = 'ytdm-rp-parent-text';
+    const parentTextWrap = this._wrapProgressiveScroll(parentText, 'ytdm-pblur-parent');
 
     const parentMedia = document.createElement('img');
     parentMedia.className = 'ytdm-rp-parent-media';
@@ -1469,8 +1967,9 @@ class YtdmRenderer {
 
     const list = document.createElement('div');
     list.className = 'ytdm-replies-list';
+    const listWrap = this._wrapProgressiveScroll(list, 'ytdm-pblur-list');
 
-    panel.append(header, parentText, parentMedia, list);
+    panel.append(header, parentTextWrap, parentMedia, listWrap);
     this.player.appendChild(panel);
     this.repliesPanel = panel;
     return panel;
@@ -1565,13 +2064,44 @@ class YtdmRenderer {
     });
   }
 
+  _commitEntryPosition(entry, refTime = this._displayTime, resort = true) {
+    if (!entry || !entry.rec || Number.isNaN(entry.x) || Number.isNaN(entry.y)) return;
+    const rec = entry.rec;
+    const t = Number.isFinite(refTime) ? refTime : (this.video ? (this.video.currentTime || 0) : 0);
+    const minY = this.topPad || 8;
+    const maxY = Math.max(minY, (this.H || 400) - 64 - (rec.h || 40));
+    rec.y = Math.max(minY, Math.min(maxY, Math.round(entry.y)));
+    if (rec.v > 0 && this.W > 0) {
+      const dur = (this.W + (rec.w || 220)) / rec.v;
+      rec.t0 = t - (this.W - entry.x) / rec.v;
+      rec.t1 = rec.t0 + dur;
+      if (dur > this.maxDur) this.maxDur = dur;
+      if (resort && !rec.mine && this.layout.length > 1) {
+        this.layout.sort((a, b) => a.t0 - b.t0);
+      }
+    }
+  }
+
+  _syncEntryTranslatedMetrics(entry) {
+    if (!entry || !entry.el || !entry.rec) return;
+    const rec = entry.rec;
+    const w = Math.max(120, Math.ceil(entry.el.offsetWidth || rec.w || 220));
+    const h = Math.max(32, Math.ceil(entry.el.offsetHeight || rec.h || 44));
+    rec.w = w;
+    rec.h = h;
+    if (rec.v > 0 && this.W > 0) {
+      rec.t1 = rec.t0 + (this.W + rec.w) / rec.v;
+      if (rec.t1 - rec.t0 > this.maxDur) this.maxDur = rec.t1 - rec.t0;
+    }
+  }
+
   /* Kiểm tra vị trí (desiredX, desiredY) có đè vào bình luận khác đang bay không;
-   * nếu có sẽ tự dò làn trống gần nhất để bình luận bay về mượt mà không chồng lấn. */
+   * nếu có sẽ tự dò làn trống gần nhất (tránh chồng lấn theo kích thước thực kể cả sau khi dịch). */
   _findSafeReturnY(entry, desiredX, desiredY) {
-    const w = entry.rec.w || 220;
-    const h = entry.rec.h || 44;
-    const padX = 20;
-    const padY = 8;
+    const w = Math.max(entry.el ? (entry.el.offsetWidth || 0) : 0, entry.rec.w || 220);
+    const h = Math.max(entry.el ? (entry.el.offsetHeight || 0) : 0, entry.rec.h || 44);
+    const padX = 24;
+    const padY = 10;
     const minY = this.topPad || 8;
     const maxY = Math.max(minY, (this.H || 400) - 72 - h);
 
@@ -1579,36 +2109,49 @@ class YtdmRenderer {
     for (const other of this.els.values()) {
       if (other === entry || other.inPanel) continue;
       if (Number.isNaN(other.x)) continue;
-      const ow = other.rec.w || 220;
-      const oh = other.rec.h || 44;
+      const ow = Math.max(other.el ? (other.el.offsetWidth || 0) : 0, other.rec.w || 220);
+      const oh = Math.max(other.el ? (other.el.offsetHeight || 0) : 0, other.rec.h || 44);
       if (other.x + ow < 0 || other.x > (this.W || 1280)) continue;
       others.push({ x: other.x, y: other.y, w: ow, h: oh });
     }
 
-    const collides = (candY) => {
+    const overlapScore = (candY) => {
+      let score = 0;
       for (const o of others) {
-        if (desiredX < o.x + o.w + padX && desiredX + w + padX > o.x
-          && candY < o.y + o.h + padY && candY + h + padY > o.y) {
-          return true;
-        }
+        const ox = Math.min(desiredX + w + padX, o.x + o.w + padX) - Math.max(desiredX, o.x);
+        if (ox <= 0) continue;
+        const oy = Math.min(candY + h + padY, o.y + o.h + padY) - Math.max(candY, o.y);
+        if (oy <= 0) continue;
+        score += ox * oy;
       }
-      return false;
+      return score;
     };
 
     const clamped = Math.max(minY, Math.min(maxY, desiredY));
-    if (!collides(clamped)) return clamped;
-
-    const step = Math.max(h + 10, (this.laneH || 54) * 0.72);
-    for (let k = 1; k <= 12; k++) {
+    const step = Math.max(Math.round(h * 0.65), Math.round((this.laneH || 54) * 0.65), 24);
+    const candidates = [clamped];
+    for (let k = 1; k <= 18; k++) {
       const down = clamped + k * step;
-      if (down <= maxY && !collides(down)) return Math.round(down);
+      if (down <= maxY) candidates.push(Math.round(down));
       const up = clamped - k * step;
-      if (up >= minY && !collides(up)) return Math.round(up);
+      if (up >= minY) candidates.push(Math.round(up));
     }
-    return clamped;
+
+    let bestY = clamped;
+    let bestScore = Infinity;
+    for (const candY of candidates) {
+      const sc = overlapScore(candY);
+      if (sc === 0) return candY;
+      if (sc < bestScore) {
+        bestScore = sc;
+        bestY = candY;
+      }
+    }
+    return bestY;
   }
 
   closePinned(silent = false) {
+    this._forceTickOnce = true;
     const key = this.pinnedKey;
     if (!key && !this._repliesPanelKey && !this._ctxMenuKey) return;
     const entry = key ? this.els.get(key) : null;
@@ -1634,6 +2177,9 @@ class YtdmRenderer {
     }
 
     this.pinnedKey = null;
+    this.layer.classList.remove('ytdm-has-pinned');
+    this.player.classList.remove('ytdm-has-pinned');
+    this._notifyPinnedChange(false);
     this._hideContextMenu();
     this._hideRepliesPanel();
 
@@ -1645,14 +2191,28 @@ class YtdmRenderer {
       entry.inCtxMenu = false;
       entry.xShift = 0;
       entry.yShift = 0;
-      entry.el.classList.remove('ytdm-pinned', 'ytdm-hovered', 'ytdm-replies-open', 'ytdm-in-panel', 'ytdm-jiggle');
+      entry.el.classList.remove('ytdm-pinned', 'ytdm-hovered', 'ytdm-replies-open', 'ytdm-in-panel', 'ytdm-jiggle', 'yt-lg-btn-pulling');
+      entry.el.style.removeProperty('--yt-lg-pull-x');
+      entry.el.style.removeProperty('--yt-lg-pull-y');
+      entry.el.style.removeProperty('--yt-lg-pull-sx');
+      entry.el.style.removeProperty('--yt-lg-pull-sy');
+      const liveTextEl = entry.el.querySelector('.ytdm-text');
+      const it = entry.rec && entry.rec.item;
+      if (liveTextEl && it) {
+        liveTextEl.textContent = (it.translatedText ? it.translatedText.replace(/\s+/g, ' ').trim() : '') || it.text || '';
+      }
+      this._syncEntryTranslatedMetrics(entry);
 
       if (wasInCtx || wasInPanel) {
-        const retX = entry.returnX != null ? entry.returnX : entry.x;
+        const wNow = Math.max(entry.el.offsetWidth || 0, entry.rec.w || 220);
+        const rawRetX = entry.returnX != null ? entry.returnX : entry.x;
+        const maxRetX = Math.max(16, (this.W || 1280) - Math.min(wNow, (this.W || 1280) * 0.65) - 16);
+        const retX = Math.max(16, Math.min(maxRetX, rawRetX));
         const retY = entry.returnY != null ? entry.returnY : entry.y;
         const safeY = this._findSafeReturnY(entry, retX, retY);
         entry.x = retX;
         entry.y = safeY;
+        entry.rec.y = safeY;
         entry.speedMul = 0; // tăng tốc dần mượt sau khi bay về
         entry._lastTx = NaN;
         this._applyEntryTransform(entry, entry.x, entry.y);
@@ -1664,6 +2224,9 @@ class YtdmRenderer {
             media: '.ytdm-media',
           }, 24);
         }
+        this._commitEntryPosition(entry, this._displayTime, true);
+      } else if (entry.movedByUser) {
+        this._commitEntryPosition(entry, this._displayTime, true);
       }
     }
     if (!silent && this.handlers.onCloseReply) {
@@ -1737,6 +2300,10 @@ class YtdmRenderer {
       text: '.ytdm-rp-parent-text',
       media: '.ytdm-rp-parent-media',
     }, 26);
+    this._staggerCascadeIn(
+      panel.querySelectorAll('.ytdm-replies-list > .ytdm-reply-row, .ytdm-replies-list > .ytdm-replies-more, .ytdm-replies-list > .ytdm-replies-status'),
+      { dx: 0, dy: -18, blur: 7, staggerMs: 34, baseDelayMs: 40, duration: 380 },
+    );
 
     const it = entry.rec.item;
     if (!entry.repliesLoaded && !entry.repliesLoading && it.repliesToken && this.handlers.onFetchReplies) {
@@ -1746,6 +2313,7 @@ class YtdmRenderer {
 
   async _loadRepliesPage(entry, token) {
     if (!token || entry.repliesLoading || !this.handlers.onFetchReplies) return;
+    const prevCount = Array.isArray(entry.repliesList) ? entry.repliesList.length : 0;
     entry.repliesLoading = true;
     this._renderRepliesUI(entry);
     try {
@@ -1766,6 +2334,17 @@ class YtdmRenderer {
       entry.repliesLoading = false;
       if (this._repliesPanelKey === entry.rec.key) {
         this._renderRepliesUI(entry);
+        if (this.repliesPanel) {
+          const allChildren = Array.from(this.repliesPanel.querySelectorAll('.ytdm-replies-list > *'));
+          this._staggerCascadeIn(allChildren.slice(prevCount), {
+            dx: 0,
+            dy: -16,
+            blur: 6.5,
+            staggerMs: 32,
+            baseDelayMs: 12,
+            duration: 370,
+          });
+        }
         this._notifyRepliesPanelState(true);
       }
     }
@@ -1777,28 +2356,198 @@ class YtdmRenderer {
       if (!targetEl.isConnected) return;
       const tr = targetEl.getBoundingClientRect();
       if (!tr.width && !tr.height) return;
-      const dx = (fromRect.left + fromRect.width * 0.35) - (tr.left + tr.width * 0.25);
-      const dy = (fromRect.top + fromRect.height * 0.5) - (tr.top + tr.height * 0.5);
+
+      // Tạm mở overflow cho slot bọc để từng chữ cái phát sáng bay tự do từ ô nhập lên tới đúng vị trí trả lời
+      const slotInner = targetEl.closest('.ytdm-reply-slot-inner');
+      if (slotInner) slotInner.style.overflow = 'visible';
+
+      const head = targetEl.querySelector('.ytdm-reply-head');
+      const avatar = targetEl.querySelector('.ytdm-reply-avatar');
+      const txtEl = targetEl.querySelector('.ytdm-reply-text');
+      const rawText = txtEl ? (txtEl.textContent || '') : '';
       const hasLG = this._hasKiraGlass();
-      targetEl.animate(
-        [
+
+      // Avatar & dòng tên bay mượt từ ô nhập lên cùng lúc
+      const originY = fromRect.top + fromRect.height * 0.5;
+      const originBaseX = fromRect.left + 16;
+      const maxOriginSpan = Math.max(20, fromRect.width - 44);
+      const flyPart = (part, delayMs = 0) => {
+        if (!part || typeof part.animate !== 'function') return;
+        const pr = part.getBoundingClientRect();
+        const pdx = (fromRect.left + fromRect.width * 0.35) - (pr.left + pr.width * 0.5);
+        const pdy = originY - (pr.top + pr.height * 0.5);
+        part.animate(
+          [
+            {
+              transform: `translate3d(${pdx.toFixed(1)}px, ${pdy.toFixed(1)}px, 0) scale(0.76)`,
+              opacity: 0,
+              filter: 'blur(2.5px) brightness(1.3)',
+            },
+            {
+              transform: 'translate3d(0, 0, 0) scale(1)',
+              opacity: 1,
+              filter: 'blur(0px) brightness(1)',
+            },
+          ],
           {
-            transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(0.86)`,
-            opacity: 0.15,
-            filter: 'blur(2px) brightness(1.35)',
+            duration: hasLG ? 580 : 460,
+            delay: delayMs,
+            easing: hasLG ? YTDM_SPRING : 'cubic-bezier(0.12, 1, 0.22, 1)',
+            fill: 'backwards',
           },
+        );
+      };
+      flyPart(avatar, 0);
+      flyPart(head, 24);
+
+      if (!txtEl || !rawText.trim()) {
+        if (slotInner) setTimeout(() => { if (slotInner.isConnected) slotInner.style.overflow = ''; }, 620);
+        return;
+      }
+
+      // Tách từng ký tự để bay theo đúng chế độ ('curved' Bézier / 'float' cổ điển) + flash trắng 2 frame + tiếng tạch tạch 1:1
+      txtEl.textContent = '';
+      const chars = [];
+      for (const ch of Array.from(rawText)) {
+        if (ch === '\n') {
+          txtEl.appendChild(document.createElement('br'));
+          continue;
+        }
+        const sp = document.createElement('span');
+        sp.className = 'ytdm-char';
+        sp.textContent = ch === ' ' ? '\u00A0' : ch;
+        txtEl.appendChild(sp);
+        chars.push(sp);
+      }
+
+      const isCurved = this.settings.launchAnim !== 'float';
+      const stepMs = Math.max(18, Math.min(36, Math.round(720 / Math.max(12, chars.length))));
+      const baseCharDur = isCurved ? 960 : 820;
+      let totalMs = Math.max(0, chars.length - 1) * stepMs + baseCharDur;
+      const noShadow = this.settings.showShadow === false;
+      const restShadow = noShadow
+        ? 'none'
+        : '0 0 1px rgba(0, 0, 0, 0.95), 0 0 3px rgba(0, 0, 0, 0.75), 1px 1px 2px rgba(0, 0, 0, 0.9)';
+      const restFilter = 'blur(0px) brightness(1) contrast(1) saturate(1) drop-shadow(0 0 0px rgba(255, 255, 255, 0)) drop-shadow(0 0 0px rgba(255, 255, 255, 0)) drop-shadow(0 0 0px rgba(185, 240, 255, 0))';
+      const flashShadow = '0 0 2px #fff, 0 0 8px #fff, 0 0 18px #fff, 0 0 34px #fff, 0 0 58px rgba(190, 242, 255, 1)';
+
+      const letterDelays = [];
+      chars.forEach((sp, i) => {
+        const cr = sp.getBoundingClientRect();
+        const srcX = originBaseX + Math.min(i * 8.5, maxOriginSpan);
+        const dx = srcX - (cr.left + cr.width * 0.5);
+        const dy = originY - (cr.top + cr.height * 0.5);
+        const hasGlyph = sp.textContent && sp.textContent.trim().length > 0;
+
+        if (isCurved) {
+          const charDur = Math.round(920 + Math.random() * 180);
+          const charDelay = Math.round(i * stepMs + Math.random() * 75);
+          if (charDelay + charDur > totalMs) totalMs = charDelay + charDur;
+          if (hasGlyph) letterDelays.push(charDelay + Math.round(charDur * 0.90));
+          sp.animate(
+            this._curvedCharFrames(dx, dy, i, restShadow),
+            {
+              duration: charDur,
+              delay: charDelay,
+              easing: 'linear',
+              fill: 'backwards',
+            },
+          );
+          return;
+        }
+
+        const floatDelay = i * stepMs;
+        if (hasGlyph) letterDelays.push(floatDelay + Math.round(baseCharDur * 0.84));
+        const lift = 10 + (i % 3) * 4;
+        const sway = ((i % 2 === 0 ? -1 : 1) * (5 + (i % 4) * 2));
+        const tilt = (i % 2 === 0 ? -1 : 1) * 4.5;
+        sp.animate(
+          [
+            {
+              transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(0.55) rotate(${tilt}deg)`,
+              opacity: 0,
+              filter: 'blur(3px) brightness(1)',
+              textShadow: '0 0 18px rgba(255, 255, 255, 1), 0 0 32px rgba(120, 205, 255, 0.95)',
+              easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+              offset: 0,
+            },
+            {
+              transform: `translate3d(${(dx * 0.42 + sway).toFixed(1)}px, ${(dy * 0.38 - lift).toFixed(1)}px, 0) scale(1.1) rotate(${(-tilt * 0.45).toFixed(1)}deg)`,
+              opacity: 1,
+              filter: 'blur(0.4px) brightness(1)',
+              textShadow: '0 0 20px rgba(255, 255, 255, 1), 0 0 36px rgba(125, 210, 255, 0.95)',
+              easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+              offset: 0.28,
+            },
+            {
+              transform: `translate3d(${(dx * 0.08 + sway * 0.28).toFixed(1)}px, ${(-lift * 0.58).toFixed(1)}px, 0) scale(1.05) rotate(0deg)`,
+              opacity: 1,
+              filter: 'blur(0px) brightness(1)',
+              textShadow: '0 0 14px rgba(255, 255, 255, 0.92), 0 0 26px rgba(130, 210, 255, 0.72)',
+              easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+              offset: 0.58,
+            },
+            {
+              transform: 'translate3d(0, 0, 0) scale(1.01) rotate(0deg)',
+              opacity: 1,
+              filter: restFilter,
+              textShadow: restShadow,
+              easing: 'linear',
+              offset: 0.832,
+            },
+            {
+              transform: 'translate3d(0, 0, 0) scale(1.18) rotate(0deg)',
+              opacity: 1,
+              filter: 'blur(0px) brightness(5.5) contrast(1.45) saturate(0.12) drop-shadow(0 0 6px #fff) drop-shadow(0 0 16px #fff) drop-shadow(0 0 32px rgba(185, 240, 255, 1))',
+              textShadow: flashShadow,
+              easing: 'linear',
+              offset: 0.84,
+            },
+            {
+              transform: 'translate3d(0, 0, 0) scale(1.14) rotate(0deg)',
+              opacity: 1,
+              filter: 'blur(0px) brightness(4.8) contrast(1.35) saturate(0.18) drop-shadow(0 0 5px #fff) drop-shadow(0 0 14px #fff) drop-shadow(0 0 26px rgba(185, 240, 255, 0.95))',
+              textShadow: flashShadow,
+              easing: 'linear',
+              offset: 0.878,
+            },
+            {
+              transform: 'translate3d(0, 0, 0) scale(1) rotate(0deg)',
+              opacity: 1,
+              filter: restFilter,
+              textShadow: restShadow,
+              easing: 'linear',
+              offset: 0.905,
+            },
+            {
+              transform: 'translate3d(0, 0, 0) scale(1) rotate(0deg)',
+              opacity: 1,
+              filter: restFilter,
+              textShadow: restShadow,
+              offset: 1,
+            },
+          ],
           {
-            transform: 'translate3d(0, 0, 0) scale(1)',
-            opacity: 1,
-            filter: 'blur(0px) brightness(1)',
+            duration: baseCharDur,
+            delay: floatDelay,
+            easing: 'linear',
+            fill: 'backwards',
           },
-        ],
-        {
-          duration: hasLG ? 560 : 440,
-          easing: hasLG ? YTDM_SPRING : 'cubic-bezier(0.12, 1, 0.22, 1)',
-          fill: 'backwards',
-        },
-      );
+        );
+      });
+
+      if (this.settings.soundEffects !== false && letterDelays.length && typeof ytdmSound !== 'undefined') {
+        ytdmSound.scheduleLetters(letterDelays);
+      }
+
+      setTimeout(() => {
+        if (txtEl && txtEl.isConnected) {
+          this._renderRichText(txtEl, rawText);
+        }
+        if (slotInner && slotInner.isConnected) {
+          slotInner.style.overflow = '';
+        }
+      }, totalMs + 120);
     });
   }
 
@@ -1927,7 +2676,7 @@ class YtdmRenderer {
 
     const txt = document.createElement('div');
     txt.className = 'ytdm-reply-text';
-    txt.textContent = r.text || '';
+    this._renderRichText(txt, r.text || '');
 
     body.append(head, txt);
     if (r.image && r.image.url) {
@@ -2126,9 +2875,11 @@ class YtdmRenderer {
       parentMeta.appendChild(parentReplyBtn);
     }
     if (parentText) {
-      const displayParentText = it.fullText || it.text || '';
-      parentText.textContent = displayParentText;
+      const displayParentText = it.translatedText || it.fullText || it.text || '';
+      this._renderRichText(parentText, displayParentText);
       parentText.hidden = !displayParentText;
+      parentText.scrollTop = 0;
+      if (parentText._updateProgressiveBlur) parentText._updateProgressiveBlur();
     }
     const parentMedia = panel.querySelector('.ytdm-rp-parent-media');
     if (parentMedia) {
@@ -2187,6 +2938,7 @@ class YtdmRenderer {
       empty.textContent = entry.repliesError ? this._tr('repliesError') : this._tr('repliesEmpty');
       listEl.appendChild(empty);
     }
+    if (listEl._updateProgressiveBlur) listEl._updateProgressiveBlur();
     return animatedOut;
   }
 
@@ -2537,10 +3289,113 @@ class YtdmRenderer {
       this.pinnedKey = null;
       if (this.handlers.onCloseReply) this.handlers.onCloseReply();
     }
+    if (entry.gpuAnim) {
+      try { entry.gpuAnim.cancel(); } catch (_) { /* ignore */ }
+      entry.gpuAnim = null;
+      entry.gpuSig = '';
+    }
     entry.el.remove();
     if (entry.mergeTimer) clearTimeout(entry.mergeTimer);
     if (entry.flareTimer) clearTimeout(entry.flareTimer);
     if (entry.flare) entry.flare.remove();
+  }
+
+  _stopGpuAnim(entry, refT = this._displayTime, syncTransform = true) {
+    if (!entry || !entry.gpuAnim) return;
+    const rec = entry.rec;
+    let exactX = entry.x;
+    try {
+      const ct = entry.gpuAnim.currentTime;
+      if (rec && Number.isFinite(ct)) {
+        exactX = this.W - (ct / 1000) * rec.v;
+      } else if (rec && Number.isFinite(refT)) {
+        exactX = this.W - (refT - rec.t0) * rec.v;
+      }
+      entry.gpuAnim.cancel();
+    } catch (_) { /* ignore */ }
+    entry.gpuAnim = null;
+    entry.gpuSig = '';
+    if (rec) {
+      if (Number.isFinite(exactX)) entry.x = exactX;
+      if (Number.isNaN(entry.y)) entry.y = rec.y;
+    }
+    entry._lastTx = NaN;
+    if (syncTransform && !Number.isNaN(entry.x) && !Number.isNaN(entry.y)) {
+      this._applyEntryTransform(entry, entry.x, entry.y);
+    }
+  }
+
+  _syncGpuFlight(entry, rec, t, videoPlaying, rate) {
+    if (!entry || !entry.el || typeof entry.el.animate !== 'function') return false;
+    const durS = rec.t1 - rec.t0;
+    if (!Number.isFinite(durS) || durS <= 0.05) return false;
+    const startX = this.W;
+    const endX = this.W - durS * rec.v;
+    const durMs = durS * 1000;
+    const y = rec.y;
+    const sc = Math.round(rec.scale * 1000) * 0.001;
+    const sig = `${startX}|${y}|${endX.toFixed(1)}|${durMs.toFixed(0)}|${sc}`;
+    const expectedMs = Math.max(0, Math.min(durMs, (t - rec.t0) * 1000));
+
+    if (!entry.gpuAnim || entry.gpuSig !== sig) {
+      if (entry.gpuAnim) {
+        try { entry.gpuAnim.cancel(); } catch (_) { /* ignore */ }
+      }
+      try {
+        // Đẩy 100% quỹ đạo bay đều lên GPU Compositor Thread (0% style recalc trên CPU main thread!)
+        entry.el.style.transform = '';
+        entry._lastTx = NaN;
+        const anim = entry.el.animate(
+          [
+            { transform: `translate3d(${startX}px, ${y}px, 0) scale(${sc})` },
+            { transform: `translate3d(${endX.toFixed(1)}px, ${y}px, 0) scale(${sc})` },
+          ],
+          {
+            duration: durMs,
+            easing: 'linear',
+            fill: 'both',
+          },
+        );
+        anim.playbackRate = rate;
+        anim.currentTime = expectedMs;
+        if (!videoPlaying) anim.pause();
+        entry.gpuAnim = anim;
+        entry.gpuSig = sig;
+      } catch (_) {
+        entry.gpuAnim = null;
+        entry.gpuSig = '';
+        return false;
+      }
+    } else {
+      const anim = entry.gpuAnim;
+      const isPaused = anim.playState === 'paused';
+      if (videoPlaying && isPaused) {
+        anim.playbackRate = rate;
+        anim.currentTime = expectedMs;
+        anim.play();
+      } else if (!videoPlaying && !isPaused) {
+        anim.pause();
+        anim.currentTime = expectedMs;
+      } else if (videoPlaying) {
+        // Bù sai lệch siêu mượt bằng điều chỉnh nhẹ playbackRate (±6%) thay vì giật cứng currentTime;
+        // chỉ snap cứng khi lệch thực sự lớn (> 260ms, vd chuyển tab quay lại).
+        const driftMs = expectedMs - (anim.currentTime || 0);
+        if (Math.abs(driftMs) > 260) {
+          anim.currentTime = expectedMs;
+          if (anim.playbackRate !== rate) anim.playbackRate = rate;
+        } else if (Math.abs(driftMs) > 24) {
+          const adj = Math.max(-0.06, Math.min(0.06, driftMs / 900));
+          const targetRate = Math.round(rate * (1 + adj) * 1000) / 1000;
+          if (anim.playbackRate !== targetRate) anim.playbackRate = targetRate;
+        } else if (anim.playbackRate !== rate) {
+          anim.playbackRate = rate;
+        }
+      }
+    }
+    entry.x = this.W - (t - rec.t0) * rec.v;
+    entry.y = y;
+    entry.curScale = rec.scale;
+    return true;
   }
 
   clearEls() {
@@ -2562,24 +3417,25 @@ class YtdmRenderer {
     this.userItems = [];
     this.userLayout = [];
     this.maxDur = 0;
-    this._seekAnim = null;
+    this._scrubActive = false;
+    this._displayVel = 0;
     this._lastVideoTime = 0;
     this._displayTime = 0;
   }
 
   _applyEntryTransform(entry, x, y) {
-    const tx = x + (entry.xShift || 0);
-    const ty = y + (entry.yShift || 0);
-    const sc = entry.curScale != null ? entry.curScale : entry.rec.scale;
+    const tx = Math.round((x + (entry.xShift || 0)) * 2) * 0.5;
+    const ty = Math.round((y + (entry.yShift || 0)) * 2) * 0.5;
+    const sc = Math.round((entry.curScale != null ? entry.curScale : entry.rec.scale) * 1000) * 0.001;
     if (tx === entry._lastTx && ty === entry._lastTy && sc === entry._lastSc) return;
     entry._lastTx = tx;
     entry._lastTy = ty;
     entry._lastSc = sc;
     const tr = entry.rec.mine && Math.abs(sc - 1) < 0.002
-      ? `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0)`
-      : `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) scale(${sc.toFixed(3)})`;
+      ? `translate3d(${tx}px, ${ty}px, 0)`
+      : `translate3d(${tx}px, ${ty}px, 0) scale(${sc})`;
     entry.el.style.transform = tr;
-    if (entry.flare) entry.flare.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0)`;
+    if (entry.flare) entry.flare.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
   }
 
   _show(rec, t, frame, dt, videoPlaying, rate) {
@@ -2630,6 +3486,7 @@ class YtdmRenderer {
 
     let x;
     if (entry.engaged) {
+      if (entry.gpuAnim) this._stopGpuAnim(entry, t, false);
       if (Number.isNaN(entry.x)) {
         entry.x = rec.mine ? this._userX(rec, t) : (this.W - (t - rec.t0) * rec.v);
       }
@@ -2658,6 +3515,9 @@ class YtdmRenderer {
             entry.throwing = false;
             entry.throwVx = 0;
             entry.throwVy = 0;
+            if (entry.movedByUser) {
+              this._commitEntryPosition(entry, t, true);
+            }
           }
         }
 
@@ -2707,20 +3567,39 @@ class YtdmRenderer {
 
       if (Math.abs(entry.lagX) > 0.06 || Math.abs(entry.lagY) > 0.06
         || Math.abs(entry.lagVx) > 0.5 || Math.abs(entry.lagVy) > 0.5) {
-        entry.el.style.setProperty('--ytdm-lag-x', entry.lagX.toFixed(2) + 'px');
-        entry.el.style.setProperty('--ytdm-lag-y', entry.lagY.toFixed(2) + 'px');
-        entry._hasLag = true;
+        if (!entry._hasLag) {
+          entry.el.classList.add('ytdm-has-lag');
+          entry._hasLag = true;
+        }
+        entry.el.style.setProperty('--ytdm-lag-x', entry.lagX.toFixed(1) + 'px');
+        entry.el.style.setProperty('--ytdm-lag-y', entry.lagY.toFixed(1) + 'px');
       } else if (entry._hasLag) {
         entry.lagX = 0;
         entry.lagY = 0;
         entry.lagVx = 0;
         entry.lagVy = 0;
+        entry.el.classList.remove('ytdm-has-lag');
         entry.el.style.removeProperty('--ytdm-lag-x');
         entry.el.style.removeProperty('--ytdm-lag-y');
         entry._hasLag = false;
       }
       x = entry.x;
+
+      // Khi bình luận đã tương tác xong hoàn toàn (không ghim/kéo/ném, tốc độ & scale 3D đã hòa mượt về chuẩn)
+      // → neo lại tọa độ và bàn giao trả về GPU Compositor Thread để giải phóng CPU!
+      if (!entry.pinned && !entry.dragging && !entry.throwing && !entry.inPanel && !entry._hasLag
+        && !rec.mine && entry.speedMul >= 0.998 && Math.abs((entry.curScale ?? rec.scale) - rec.scale) < 0.002) {
+        this._commitEntryPosition(entry, t, true);
+        entry.engaged = false;
+      }
     } else {
+      // Bình luận bay đều bình thường (không tua phi tuyến, không phải bình luận vừa phóng) → chạy hoàn toàn trên GPU Compositor!
+      const canUseGpu = !rec.mine && !this._scrubActive
+        && Math.abs((entry.curScale ?? rec.scale) - rec.scale) < 0.002;
+      if (canUseGpu && this._syncGpuFlight(entry, rec, t, videoPlaying, rate)) {
+        return;
+      }
+      if (entry.gpuAnim) this._stopGpuAnim(entry, t, false);
       x = rec.mine ? this._userX(rec, t) : (this.W - (t - rec.t0) * rec.v);
       entry.x = x;
       entry.y = rec.y;
@@ -2772,33 +3651,85 @@ class YtdmRenderer {
     }
 
     const rawT = this.video.currentTime;
-    const videoPlaying = !this.video.paused && !this.video.ended && this.video.readyState >= 2;
+    const rawPlaying = !this.video.paused && !this.video.ended && this.video.readyState >= 2;
+    // Khi vừa bấm Phát tiếp từ trạng thái Tạm dừng: chờ đúng khung hình đầu tiên video.currentTime thực sự chạy
+    // rồi mới thả GPU animation để không bao giờ bị giật lùi trong 0.2–0.4s đầu lúc YouTube nạp bộ đệm âm thanh!
+    let videoPlaying = rawPlaying;
+    if (!rawPlaying) {
+      this._pausedAtT = rawT;
+    } else if (!Number.isNaN(this._pausedAtT)) {
+      if (Math.abs(rawT - this._pausedAtT) < 0.001) {
+        videoPlaying = false;
+      } else {
+        this._pausedAtT = NaN;
+      }
+    }
     const rate = this.video.playbackRate || 1;
 
-    // Nếu tua tiến/lùi đột ngột mà chưa kịp qua sự kiện seeking → vẫn kích hoạt trượt mượt theo curve ảnh 2
+    // Nếu tua tiến/lùi đột ngột mà chưa kịp qua sự kiện seeking → vẫn kích hoạt quán tính non-linear
     const rawDelta = rawT - this._lastVideoTime;
-    if (Math.abs(rawDelta) >= 0.65 && !this._seekAnim) {
-      const MAX_JUMP = 14;
-      const fromT = Math.abs(rawDelta) > MAX_JUMP
-        ? rawT - Math.sign(rawDelta) * MAX_JUMP
-        : this._displayTime;
-      this._seekAnim = { fromT, toT: rawT, startMs: ts, durMs: 420 };
+    if (Math.abs(rawDelta) >= 0.55) {
+      const gap = rawT - this._displayTime;
+      const MAX_VISUAL_GAP = 26;
+      if (Math.abs(gap) > MAX_VISUAL_GAP) {
+        this._displayTime = rawT - Math.sign(gap) * MAX_VISUAL_GAP;
+      }
+      if (!this._scrubActive) {
+        for (const e of this.els.values()) {
+          if (e.gpuAnim) this._stopGpuAnim(e, this._displayTime, false);
+        }
+      }
+      this._scrubActive = true;
     }
     this._lastVideoTime = rawT;
 
+    const baseVel = videoPlaying ? rate : 0;
     let t = rawT;
-    if (this._seekAnim) {
-      this._seekAnim.toT = rawT;
-      const u = Math.min(1, Math.max(0, (ts - this._seekAnim.startMs) / this._seekAnim.durMs));
-      // Đường cong phóng nhanh rồi phanh êm mượt (ảnh 2: exponential/quartic ease-out)
-      const eased = 1 - Math.pow(1 - u, 4.2);
-      t = this._seekAnim.fromT + (this._seekAnim.toT - this._seekAnim.fromT) * eased;
-      if (u >= 1) {
-        t = rawT;
-        this._seekAnim = null;
+    if (this._scrubActive) {
+      // Non-linear continuous critically-damped spring với tần số thích ứng khoảng cách:
+      // spam tua <10s / >10s hay đảo chiều liên tục đều giữ nguyên quán tính mượt như benchmark!
+      const steps = dt > 0.018 ? 2 : 1;
+      const h = dt / steps;
+      for (let s = 0; s < steps; s++) {
+        const diff = rawT - this._displayTime;
+        const omega = 8.4 + Math.min(4.6, Math.sqrt(Math.abs(diff)) * 1.15);
+        const acc = omega * omega * diff - 2.0 * omega * (this._displayVel - baseVel);
+        this._displayVel += acc * h;
+        this._displayTime += this._displayVel * h;
+      }
+      if (Math.abs(rawT - this._displayTime) < 0.012 && Math.abs(this._displayVel - baseVel) < 0.06) {
+        this._displayTime = rawT;
+        this._displayVel = baseVel;
+        this._scrubActive = false;
+      }
+      t = this._displayTime;
+    } else {
+      this._displayTime = rawT;
+      this._displayVel = baseVel;
+      const playChanged = videoPlaying !== this._lastGpuPlaying || rate !== this._lastGpuRate;
+      if (!this._forceTickOnce && !playChanged && !this.pinnedKey && this.userLayout.length === 0) {
+        let anyEngaged = false;
+        for (const e of this.els.values()) {
+          if (e.engaged || !e.gpuAnim) { anyEngaged = true; break; }
+        }
+        if (!anyEngaged) {
+          // Video đang dừng: 0% CPU. Video đang phát đều: GPU Compositor đã tự vẽ 60-240 FPS,
+          // CPU chỉ cần quét spawn/dọn bình luận mỗi 60ms (~16Hz thay vì 144Hz)!
+          if (!videoPlaying && this._lastIdleT === rawT && this._lastIdleLayoutLen === this.layout.length) {
+            return;
+          }
+          if (videoPlaying && (ts - this._lastGpuScanMs) < 60) {
+            return;
+          }
+        }
       }
     }
-    this._displayTime = t;
+    this._forceTickOnce = false;
+    this._lastGpuScanMs = ts;
+    this._lastGpuPlaying = videoPlaying;
+    this._lastGpuRate = rate;
+    this._lastIdleT = videoPlaying || this._scrubActive ? NaN : rawT;
+    this._lastIdleLayoutLen = this.layout.length;
 
     const L = this.layout;
     const frame = ++this.frame;

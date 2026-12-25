@@ -49,33 +49,44 @@
         const ep = data && data.reportEndpoint;
         let opened = false;
 
-        // Cách 1: Gọi trực tiếp command gốc của YouTube (không cần cuộn xuống mục bình luận!)
-        if (ep && ep.getReportFormEndpoint && app) {
-          const cmd = {
-            clickTrackingParams: '',
-            commandMetadata: { webCommandMetadata: { sendPost: true, apiUrl: '/youtubei/v1/flag/get_form' } },
-            getReportFormEndpoint: ep.getReportFormEndpoint,
-          };
+        const dispatchReportCmd = (rawCmd) => {
+          if (!rawCmd || !rawCmd.getReportFormEndpoint || !app) return false;
+          const cmd = rawCmd.commandMetadata
+            ? rawCmd
+            : {
+                commandMetadata: { webCommandMetadata: { sendPost: true, apiUrl: '/youtubei/v1/flag/get_form' } },
+                getReportFormEndpoint: rawCmd.getReportFormEndpoint,
+              };
+          try {
+            app.dispatchEvent(new CustomEvent('yt-action', {
+              bubbles: true,
+              composed: true,
+              detail: {
+                actionName: 'yt-service-request',
+                args: [app, cmd],
+                optionalAction: false,
+                returnValue: [],
+              },
+            }));
+            return true;
+          } catch (_) { /* ignore */ }
           try {
             if (typeof app.resolveCommand === 'function') {
               app.resolveCommand(cmd);
-              opened = true;
+              return true;
             }
           } catch (_) { /* ignore */ }
-          if (!opened) {
-            try {
-              app.dispatchEvent(new CustomEvent('yt-action', {
-                bubbles: true,
-                composed: true,
-                detail: { actionName: 'yt-get-report-form-action', args: [cmd], returnValue: [] },
-              }));
-              opened = true;
-            } catch (_) { /* ignore */ }
-          }
+          return false;
+        };
+
+        // Cách 1: Dùng trực tiếp command getReportFormEndpoint lấy được từ InnerTube (không cần cuộn trang!)
+        if (ep && ep.getReportFormEndpoint) {
+          opened = dispatchReportCmd(ep);
         }
 
-        // Cách 2 (fallback): Tìm bình luận trong DOM #comments bên dưới, bấm menu 3 chấm → bấm "Báo vi phạm"
+        // Cách 2: Quét DOM bình luận bên dưới (đọc trực tiếp data Polymer hoặc kích nút 3 chấm → Báo vi phạm)
         if (!opened && data) {
+          const wantId = String(data.commentId || '');
           const wantText = String(data.text || '').trim().slice(0, 80);
           const wantAuthor = String(data.author || '').trim().toLowerCase();
           const nodes = document.querySelectorAll('ytd-comment-view-model, ytd-comment-renderer');
@@ -84,7 +95,12 @@
             const authEl = node.querySelector('#author-text, a[href*="/@"]');
             const nt = contentEl ? contentEl.textContent.trim() : '';
             const na = authEl ? authEl.textContent.trim().toLowerCase() : '';
-            if (wantText && nt.includes(wantText) && (!wantAuthor || na.includes(wantAuthor))) {
+            const idMatch = wantId && node.data && (
+              node.data.commentId === wantId ||
+              (node.data.commentKey && String(node.data.commentKey).includes(wantId))
+            );
+            const textMatch = wantText && nt.includes(wantText) && (!wantAuthor || na.includes(wantAuthor));
+            if (idMatch || textMatch) {
               const menuBtn = node.querySelector('#action-menu button, ytd-menu-renderer button');
               if (menuBtn) {
                 menuBtn.click();

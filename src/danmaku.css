@@ -33,6 +33,10 @@
   --ytdm-media: 120px;
   --ytdm-opacity: 1;
 }
+/* Khi đang ghim bình luận cùng KiraGlass: nâng z-index lên 60 (trên .yt-lg-canvas 59, dưới thanh điều khiển 60 sau DOM) */
+.html5-video-player.yt-lg-active .ytdm-layer.ytdm-has-pinned {
+  z-index: 60;
+}
 
 .ytdm-item {
   position: absolute;
@@ -42,6 +46,7 @@
   flex-direction: column;
   align-items: flex-start;
   white-space: nowrap;
+  contain: layout style;
   will-change: transform;
   transform-origin: 0 0;
   transform: translate3d(-9999px, 0, 0);
@@ -56,9 +61,12 @@
   font-family: "Roboto", "Segoe UI", "Noto Sans", "Noto Sans JP", "Hiragino Kaku Gothic ProN",
     "Hiragino Sans", "Yu Gothic UI", "Meiryo", Arial, sans-serif;
   text-shadow:
-    0 0 1px rgba(0, 0, 0, 0.95),
-    0 0 3px rgba(0, 0, 0, 0.75),
-    1px 1px 2px rgba(0, 0, 0, 0.9);
+    0 1px 3px rgba(0, 0, 0, 0.92),
+    0 0 1px rgba(0, 0, 0, 0.95);
+}
+/* Bình luận ở xa đã có blur Depth of Field: giảm text-shadow xuống 1 lớp nhẹ để tiết kiệm GPU raster/blur */
+.ytdm-layer.ytdm-dof .ytdm-item.ytdm-has-dof:not(.ytdm-pinned):not(.ytdm-hovered) {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.78);
 }
 .ytdm-item.ytdm-dragging {
   z-index: 950 !important;
@@ -129,6 +137,54 @@
   padding: 0 !important;
   min-width: 0 !important;
 }
+.ytdm-ctx-viewport {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  transition: height 0.28s cubic-bezier(0.12, 1, 0.22, 1);
+}
+.html5-video-player.yt-lg-active .ytdm-ctx-viewport {
+  transition: height 0.34s cubic-bezier(0.22, 1.18, 0.36, 1);
+}
+.ytdm-ctx-page {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100% !important;
+  display: flex !important;
+  flex-direction: column !important;
+  box-sizing: border-box !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  will-change: transform, opacity;
+  transition:
+    transform 0.30s cubic-bezier(0.12, 1, 0.22, 1),
+    opacity 0.22s ease;
+}
+.ytdm-ctx-page-main {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+  pointer-events: auto;
+}
+.ytdm-ctx-page-lang {
+  transform: translate3d(100%, 0, 0);
+  opacity: 0;
+  pointer-events: none;
+}
+.ytdm-ctx-menu.is-lang-view .ytdm-ctx-page-main {
+  transform: translate3d(-32%, 0, 0);
+  opacity: 0;
+  pointer-events: none;
+}
+.ytdm-ctx-menu.is-lang-view .ytdm-ctx-page-lang {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+  pointer-events: auto;
+}
+.ytdm-ctx-back {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  margin-bottom: 3px;
+}
 .ytdm-ctx-header {
   padding: 8px 14px 10px;
   margin-bottom: 4px;
@@ -190,11 +246,16 @@
   display: flex !important;
   align-items: center !important;
   flex: 0 0 auto;
+  width: 100% !important;
+  box-sizing: border-box !important;
   height: 38px !important;
   padding: 0 14px !important;
   gap: 10px;
   cursor: pointer;
   white-space: nowrap;
+}
+.ytdm-ctx-item:hover {
+  background: rgba(255, 255, 255, 0.1);
 }
 .ytdm-ctx-item .ytp-menuitem-icon {
   width: 20px !important;
@@ -229,27 +290,37 @@
   font-weight: 500;
 }
 .ytdm-ctx-item .ytp-menuitem-content {
-  padding: 0 12px 0 6px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  padding: 0 0 0 8px !important;
   font-size: 12.5px;
   font-weight: 600;
   opacity: 0.78;
   flex: none;
 }
+.ytdm-ctx-chevron {
+  width: 16px;
+  height: 16px;
+  display: block;
+  opacity: 0.82;
+}
 
-/* Hiệu ứng quán tính nẩy bounce từng lớp (avatar → tên → chữ → ảnh/nút) khi cầm kéo / ném bình luận */
-.ytdm-item .ytdm-avatar {
+/* Hiệu ứng quán tính nẩy bounce từng lớp (avatar → tên → chữ → ảnh/nút) CHỈ kích hoạt khi đang kéo/ném
+ * (.ytdm-has-lag) để KHÔNG tạo 100+ layer GPU dư thừa cho các bình luận đang bay bình thường! */
+.ytdm-item.ytdm-has-lag .ytdm-avatar {
   transform: translate3d(calc(var(--ytdm-lag-x, 0px) * 0.35), calc(var(--ytdm-lag-y, 0px) * 0.35), 0);
 }
-.ytdm-item .ytdm-name,
-.ytdm-item .ytdm-badge,
-.ytdm-item .ytdm-time {
+.ytdm-item.ytdm-has-lag .ytdm-name,
+.ytdm-item.ytdm-has-lag .ytdm-badge,
+.ytdm-item.ytdm-has-lag .ytdm-time {
   transform: translate3d(calc(var(--ytdm-lag-x, 0px) * 0.72), calc(var(--ytdm-lag-y, 0px) * 0.72), 0);
 }
-.ytdm-item .ytdm-text {
+.ytdm-item.ytdm-has-lag .ytdm-text {
   transform: translate3d(calc(var(--ytdm-lag-x, 0px) * 1.18), calc(var(--ytdm-lag-y, 0px) * 1.18), 0);
 }
-.ytdm-item .ytdm-media,
-.ytdm-item .ytdm-actions-wrap {
+.ytdm-item.ytdm-has-lag .ytdm-media,
+.ytdm-item.ytdm-has-lag .ytdm-actions-wrap {
   transform: translate3d(calc(var(--ytdm-lag-x, 0px) * 1.58), calc(var(--ytdm-lag-y, 0px) * 1.58), 0);
 }
 
@@ -518,6 +589,37 @@
   align-items: center;
   gap: 8px;
 }
+.html5-video-player.yt-lg-active .ytdm-item.ytdm-pinned .ytdm-actions {
+  overflow: visible;
+}
+/* Đồng bộ 3 kiểu kính KiraGlass cho nút Xem phản hồi & nút Trả lời trên bình luận đang ghim */
+.html5-video-player.yt-lg-active .ytdm-replies-btn,
+.html5-video-player.yt-lg-active .ytdm-reply-btn {
+  border-color: transparent !important;
+  background: transparent !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  box-shadow: none !important;
+  transition: color 0.16s ease !important;
+}
+.html5-video-player.yt-lg-active .ytdm-replies-btn:hover,
+.html5-video-player.yt-lg-active .ytdm-reply-btn:hover {
+  background: transparent !important;
+}
+html.yt-lg-native-blur .html5-video-player.yt-lg-active .ytdm-replies-btn,
+html.yt-lg-native-blur .html5-video-player.yt-lg-active .ytdm-reply-btn {
+  background: rgba(28, 28, 28, 0.44) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  -webkit-backdrop-filter: blur(var(--yt-lg-blur-px, 14px)) saturate(140%) !important;
+  backdrop-filter: blur(var(--yt-lg-blur-px, 14px)) saturate(140%) !important;
+}
+/* Khi cầm kéo giãn nút Xem phản hồi / Trả lời → toàn bộ chữ, avatar, nút like & thời gian bị kéo nhẹ đàn hồi theo */
+.ytdm-item.ytdm-pinned.yt-lg-btn-pulling .ytdm-head,
+.ytdm-item.ytdm-pinned.yt-lg-btn-pulling .ytdm-text,
+.ytdm-item.ytdm-pinned.yt-lg-btn-pulling .ytdm-media {
+  transform: translate3d(var(--yt-lg-pull-x, 0px), var(--yt-lg-pull-y, 0px), 0)
+    scale(var(--yt-lg-pull-sx, 1), var(--yt-lg-pull-sy, 1));
+}
 .ytdm-replies-btn {
   display: inline-flex;
   align-items: center;
@@ -723,14 +825,119 @@
   background: rgba(255, 255, 255, 0.22);
   color: #fff;
 }
+/* ===== Progressive Blur 2 cạnh trên/dưới khi cuộn văn bản & danh sách phản hồi ===== */
+.ytdm-pblur-wrap {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.ytdm-pblur-wrap[hidden] {
+  display: none !important;
+}
+.ytdm-pblur-ctx {
+  transition: height 0.28s cubic-bezier(0.12, 1, 0.22, 1);
+}
+.html5-video-player.yt-lg-active .ytdm-pblur-ctx {
+  transition: height 0.38s cubic-bezier(0.22, 1.24, 0.36, 1);
+}
+.ytdm-pblur-parent {
+  flex: 0 0 auto;
+  padding-bottom: 9px;
+  margin-bottom: 9px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+.ytdm-pblur-list {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* Làm mềm mép chữ bằng mask-image kết hợp lớp backdrop-filter mờ tăng dần (progressive blur) */
+.ytdm-pblur-wrap.has-top > .ytdm-ctx-text,
+.ytdm-pblur-wrap.has-top > .ytdm-rp-parent-text,
+.ytdm-pblur-wrap.has-top > .ytdm-replies-list {
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.08) 0%, #000 22px, #000 100%);
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.08) 0%, #000 22px, #000 100%);
+}
+.ytdm-pblur-wrap.has-bottom > .ytdm-ctx-text,
+.ytdm-pblur-wrap.has-bottom > .ytdm-rp-parent-text,
+.ytdm-pblur-wrap.has-bottom > .ytdm-replies-list {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 22px), rgba(0, 0, 0, 0.08) 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 22px), rgba(0, 0, 0, 0.08) 100%);
+}
+.ytdm-pblur-wrap.has-top.has-bottom > .ytdm-ctx-text,
+.ytdm-pblur-wrap.has-top.has-bottom > .ytdm-rp-parent-text,
+.ytdm-pblur-wrap.has-top.has-bottom > .ytdm-replies-list {
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.08) 0%, #000 22px, #000 calc(100% - 22px), rgba(0, 0, 0, 0.08) 100%);
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.08) 0%, #000 22px, #000 calc(100% - 22px), rgba(0, 0, 0, 0.08) 100%);
+}
+.ytdm-pblur-edge {
+  position: absolute;
+  left: 0;
+  right: 6px;
+  height: 26px;
+  pointer-events: none;
+  z-index: 3;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+.ytdm-pblur-edge::before,
+.ytdm-pblur-edge::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.ytdm-pblur-top {
+  top: 0;
+  -webkit-backdrop-filter: blur(1.4px);
+  backdrop-filter: blur(1.4px);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 46%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 46%, transparent 100%);
+}
+.ytdm-pblur-top::before {
+  -webkit-backdrop-filter: blur(3.2px);
+  backdrop-filter: blur(3.2px);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 26%, transparent 72%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 26%, transparent 72%);
+}
+.ytdm-pblur-top::after {
+  -webkit-backdrop-filter: blur(5.5px);
+  backdrop-filter: blur(5.5px);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, transparent 44%);
+  mask-image: linear-gradient(to bottom, #000 0%, transparent 44%);
+}
+.ytdm-pblur-bottom {
+  bottom: 0;
+  -webkit-backdrop-filter: blur(1.4px);
+  backdrop-filter: blur(1.4px);
+  -webkit-mask-image: linear-gradient(to top, #000 0%, #000 46%, transparent 100%);
+  mask-image: linear-gradient(to top, #000 0%, #000 46%, transparent 100%);
+}
+.ytdm-pblur-bottom::before {
+  -webkit-backdrop-filter: blur(3.2px);
+  backdrop-filter: blur(3.2px);
+  -webkit-mask-image: linear-gradient(to top, #000 0%, #000 26%, transparent 72%);
+  mask-image: linear-gradient(to top, #000 0%, #000 26%, transparent 72%);
+}
+.ytdm-pblur-bottom::after {
+  -webkit-backdrop-filter: blur(5.5px);
+  backdrop-filter: blur(5.5px);
+  -webkit-mask-image: linear-gradient(to top, #000 0%, transparent 44%);
+  mask-image: linear-gradient(to top, #000 0%, transparent 44%);
+}
+.ytdm-pblur-parent .ytdm-pblur-bottom {
+  bottom: 9px;
+}
+.ytdm-pblur-wrap.has-top > .ytdm-pblur-top,
+.ytdm-pblur-wrap.has-bottom > .ytdm-pblur-bottom {
+  opacity: 1;
+}
+
 .ytdm-rp-parent-text {
   font-size: 13px;
   line-height: 1.42;
   color: rgba(255, 255, 255, 0.88);
-  padding-bottom: 9px;
-  margin-bottom: 9px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
-  flex: 0 0 auto;
   max-height: 150px;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -887,6 +1094,35 @@
   word-break: break-word;
   user-select: text;
 }
+
+/* Dấu mốc thời gian & đường link xanh có thể tương tác khi bấm mở rộng / chuột phải / xem phản hồi */
+.ytdm-rich-ts,
+.ytdm-rich-link {
+  display: inline;
+  padding: 0 3px;
+  margin: 0 -3px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #3ea6ff;
+  font: inherit;
+  line-height: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: color 0.14s ease, background-color 0.14s ease, opacity 0.12s ease;
+}
+.ytdm-rich-ts:hover,
+.ytdm-rich-link:hover {
+  color: #6cc0ff;
+  background: rgba(62, 166, 255, 0.16);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.ytdm-rich-ts:active,
+.ytdm-rich-link:active {
+  opacity: 0.76;
+}
 .ytdm-replies-status {
   font-size: 12.5px;
   color: rgba(255, 255, 255, 0.62);
@@ -923,6 +1159,7 @@
   flex: none;
   border-radius: 50%;
   object-fit: cover;
+  -webkit-user-drag: none;
   background: rgba(255, 255, 255, 0.18);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
 }
@@ -989,6 +1226,7 @@
   margin-top: calc(var(--ytdm-font) * 0.18);
   border-radius: 10px;
   object-fit: cover;
+  -webkit-user-drag: none;
   background: rgba(255, 255, 255, 0.08);
   box-shadow:
     0 4px 16px rgba(0, 0, 0, 0.45),

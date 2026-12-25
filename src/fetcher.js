@@ -248,16 +248,33 @@ function ytdmFromEntity(p, videoId, ...extras) {
   let replyCreateParams = null;
   let reportEndpoint = null;
 
+  const isHeartedStr = (v) => {
+    if (v === true) return true;
+    if (typeof v !== 'string') return false;
+    const u = v.toUpperCase();
+    return u.includes('HEARTED') && !u.includes('UNHEARTED');
+  };
+  const isLikedStr = (v) => {
+    if (v === true) return true;
+    if (typeof v !== 'string') return false;
+    const u = v.toUpperCase();
+    return u.includes('LIKED') && !u.includes('DISLIKED') && !u.includes('UNLIKED') && !u.includes('INDIFFERENT');
+  };
+
+  if (isHeartedStr(toolbar.heartState) || isHeartedStr(p.heartState)) isHearted = true;
+  if (isLikedStr(toolbar.likeState) || isLikedStr(p.likeState)) isLiked = true;
+
   for (const ex of extras) {
     if (!ex || typeof ex !== 'object') continue;
     const ts = ex.engagementToolbarStateEntityPayload;
     if (ts) {
-      if (ts.heartState === 'TOOLBAR_HEART_STATE_HEARTED') isHearted = true;
-      if (ts.likeState === 'TOOLBAR_LIKE_STATE_LIKED') isLiked = true;
-    } else if (ex.heartState === 'TOOLBAR_HEART_STATE_HEARTED') {
+      // YouTube trả về TOOLBAR_HEART_STATE_HEARTED (người xem) hoặc TOOLBAR_HEART_STATE_HEARTED_EDITABLE (chính chủ kênh)
+      if (isHeartedStr(ts.heartState)) isHearted = true;
+      if (isLikedStr(ts.likeState)) isLiked = true;
+    } else if (isHeartedStr(ex.heartState)) {
       isHearted = true;
     }
-    if (ex.likeState === 'TOOLBAR_LIKE_STATE_LIKED') {
+    if (isLikedStr(ex.likeState)) {
       isLiked = true;
     }
 
@@ -283,14 +300,15 @@ function ytdmFromEntity(p, videoId, ...extras) {
         const rp = ytdmFindKey(surf.replyCommand, 'createReplyParams');
         if (typeof rp === 'string' && rp) replyCreateParams = rp;
       }
-      if (!reportEndpoint && surf.menuCommand) {
-        const rep = ytdmFindKey(surf.menuCommand, 'getReportFormEndpoint');
-        if (rep && rep.params) reportEndpoint = { getReportFormEndpoint: rep };
+      // Lấy nguyên vẹn object command gốc chứa getReportFormEndpoint từ commentSurfaceEntityPayload
+      if (!reportEndpoint && ex.commentSurfaceEntityPayload) {
+        const repNode = ytdmFindNode(ex.commentSurfaceEntityPayload, (n) => n.getReportFormEndpoint && n.getReportFormEndpoint.params);
+        if (repNode) reportEndpoint = repNode;
       }
     }
-    if (!reportEndpoint && ex.actionMenu) {
-      const rep = ytdmFindKey(ex.actionMenu, 'getReportFormEndpoint');
-      if (rep && rep.params) reportEndpoint = { getReportFormEndpoint: rep };
+    if (!reportEndpoint && (ex.actionMenu || ex.menu)) {
+      const repNode = ytdmFindNode(ex.actionMenu || ex.menu, (n) => n.getReportFormEndpoint && n.getReportFormEndpoint.params);
+      if (repNode) reportEndpoint = repNode;
     }
   }
   const isArtist = !!author.isArtist;
@@ -494,6 +512,10 @@ function ytdmParsePage(data, videoId) {
           c = ytdmFromRenderer(ctr.comment.commentRenderer, videoId);
         }
         if (c) {
+          if (!c.reportEndpoint) {
+            const repNode = ytdmFindNode(ctr, (n) => n.getReportFormEndpoint && n.getReportFormEndpoint.params);
+            if (repNode) c.reportEndpoint = repNode;
+          }
           // Lấy continuation token của danh sách phản hồi (nếu bình luận có phản hồi)
           const repCont = ctr.replies && ytdmFindKey(ctr.replies, 'continuationCommand');
           if (repCont && repCont.token) c.repliesToken = repCont.token;

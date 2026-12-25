@@ -380,6 +380,16 @@
           if (settings.soundEffects !== false && typeof ytdmSound !== 'undefined') {
             ytdmSound.playPost(!!settings.virtualComment, r.video);
           }
+          // Kích hoạt sóng xung kích ánh sáng trên thanh điều khiển KiraGlass giống lúc đăng bình luận thường
+          try {
+            const p = getPlayer();
+            if (p) {
+              p.dispatchEvent(new CustomEvent('yt-danmaku-launch', {
+                bubbles: true,
+                detail: { x: fromRect.left + fromRect.width * 0.5, y: fromRect.top + fromRect.height * 0.5 },
+              }));
+            }
+          } catch (_) { /* ignore */ }
           wrap.classList.remove('ytdm-sent');
           void wrap.offsetWidth;
           wrap.classList.add('ytdm-sent');
@@ -836,16 +846,29 @@
         onReport: async (item) => {
           if (!item) return;
           const res = await ytdmBridge('openReportDialog', 1800, {
+            commentId: item.id || '',
             reportEndpoint: item.reportEndpoint || null,
             text: item.fullText || item.text || '',
             author: item.author || '',
           });
           if (!res || !res.ok) {
-            const commentsSec = document.getElementById('comments');
-            if (commentsSec) commentsSec.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            toast(t('toastReportFallback'), 3000);
+            toast(t('toastReportFallback'), 2800);
           }
         },
+        onTranslate: (text, targetLang) => new Promise((resolve) => {
+          try {
+            chrome.runtime.sendMessage({ type: 'YTDM_TRANSLATE', text, targetLang }, (res) => {
+              if (chrome.runtime.lastError || !res || !res.ok) {
+                toast(t('toastTranslateError'), 2400);
+                return resolve({ ok: false });
+              }
+              resolve(res);
+            });
+          } catch (_) {
+            toast(t('toastTranslateError'), 2400);
+            resolve({ ok: false });
+          }
+        }),
       });
       if (currentVid && userComments.has(currentVid)) {
         renderer.setUserItems(userComments.get(currentVid));
@@ -974,14 +997,24 @@
             added: totalAddedExtra,
           }), 0, true);
         }, 2250);
+        let lastScheduleFlushMs = 0;
+        let pendingExtraFlush = false;
+        let lastToastUpdateMs = 0;
         try {
           await store.fetchUntil(extraTarget, signal, () => {
             if (signal.aborted || vid !== currentVid || !settings.enabled) return false;
             if (store.userAvatar || store.userAuthor) saveProfile(store.userAuthor, store.userAvatar);
             const addedExtra = builder.add(store.items, r.video.currentTime || 0, true);
+            const nowMs = performance.now();
             if (addedExtra > 0) {
               totalAddedExtra += addedExtra;
-              r.setSchedule(builder.schedule(), true);
+              pendingExtraFlush = true;
+              // Gom đợt relayout tối đa 1 lần / 900ms để tránh tăng vọt CPU khi đang quét 2000 bình luận nền
+              if (nowMs - lastScheduleFlushMs >= 900) {
+                r.setSchedule(builder.schedule(), true);
+                lastScheduleFlushMs = nowMs;
+                pendingExtraFlush = false;
+              }
             }
             const scannedNow = Math.max(0, store.items.length - baseCount);
             const shownCur = Math.min(scannedNow, planExtra);
@@ -992,13 +1025,21 @@
               total: planExtra,
               added: totalAddedExtra,
             });
-            toast(t('toastExtraLoading', {
-              cur: shownCur,
-              total: planExtra,
-              added: totalAddedExtra,
-            }), 0, true);
+            // Giãn nhịp cập nhật chữ toast (~450ms) để không đánh thức WebGL toast liên tục mỗi gói mạng
+            if (nowMs - lastToastUpdateMs >= 450) {
+              lastToastUpdateMs = nowMs;
+              toast(t('toastExtraLoading', {
+                cur: shownCur,
+                total: planExtra,
+                added: totalAddedExtra,
+              }), 0, true);
+            }
             return true;
-          }, 130, true);
+          }, 160, true);
+          if (pendingExtraFlush && !signal.aborted && vid === currentVid && settings.enabled) {
+            r.setSchedule(builder.schedule(), true);
+            pendingExtraFlush = false;
+          }
           phase2Active = false;
           clearTimeout(startToastTimer);
           const totalScanned = Math.max(0, store.items.length - baseCount);

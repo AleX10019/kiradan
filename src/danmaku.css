@@ -1798,9 +1798,12 @@ html.yt-lg-native-blur .html5-video-player.yt-lg-active .ytdm-reply-btn {
 #above-the-fold.ytdm-borrow-space #top-row {
   margin-top: 8px !important;
 }
-.ytdm-like-borrowed {
+.ytdm-like-borrowed,
+.ytdm-like-borrowed * {
   opacity: 0 !important;
+  visibility: hidden !important;
   pointer-events: none !important;
+  user-select: none !important;
   transition: opacity 0.14s ease !important;
 }
 .ytdm-like-returned {
@@ -1859,6 +1862,21 @@ html.yt-lg-native-blur .html5-video-player.yt-lg-active .ytdm-reply-btn {
 }
 .ytdm-borrow-bar.is-progressing .ytdm-borrow-fill {
   opacity: 1;
+}
+/* Pha 1 xong 100% → mờ dần về thanh trống trước khi hút nút Đăng ký vào làm chấm sao chổi Pha 2 */
+.ytdm-borrow-bar.is-primary-fade .ytdm-borrow-fill {
+  opacity: 0 !important;
+  transition: opacity 0.24s ease !important;
+}
+/* Khối nút Đăng ký bị hút thu nhỏ thành chấm sao chổi bay vào đầu thanh tiến trình (và bay trả về khi xong) */
+.ytdm-sub-orb {
+  position: absolute;
+  z-index: 65;
+  border-radius: 999px;
+  pointer-events: none;
+  background: rgba(255, 255, 255, 0.24);
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.4);
+  will-change: left, top, width, height, transform, background-color, box-shadow;
 }
 /* Đầu sao chổi loé sáng trắng đậm phát tiến — chỉ bật khi sang giai đoạn tải bình luận phụ */
 .ytdm-borrow-fill::after {
@@ -1919,6 +1937,70 @@ html.yt-lg-native-blur .html5-video-player.yt-lg-active .ytdm-reply-btn {
 }
 .ytdm-borrow-bar.is-phase-extra .ytdm-borrow-sparks {
   opacity: 1;
+}
+
+/* Hạt sparkle flash 2-frame ngẫu nhiên trên phạm vi rộng quanh thanh tiến trình khi chạm >= 80% */
+.ytdm-hyper-glints {
+  position: absolute;
+  inset: -20px -10px;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 63;
+}
+.ytdm-h-glint {
+  position: absolute;
+  left: var(--gx, 50%);
+  top: var(--gy, 50%);
+  width: 5px;
+  height: 5px;
+  margin-left: -2.5px;
+  margin-top: -2.5px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow:
+    0 0 8px 2.5px #ffffff,
+    0 0 18px 5px rgba(125, 226, 255, 1),
+    0 0 30px 8px rgba(70, 200, 255, 0.72);
+  pointer-events: none;
+  mix-blend-mode: screen;
+  will-change: transform, opacity;
+  animation: ytdm-hyper-glint-2f 0.13s linear forwards;
+}
+.ytdm-h-glint::before,
+.ytdm-h-glint::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border-radius: 999px;
+  transform: translate(-50%, -50%);
+}
+.ytdm-h-glint::before {
+  width: 24px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent 0%, rgba(155, 234, 255, 0.95) 28%, #ffffff 50%, rgba(155, 234, 255, 0.95) 72%, transparent 100%);
+}
+.ytdm-h-glint::after {
+  width: 2px;
+  height: 22px;
+  background: linear-gradient(180deg, transparent 0%, rgba(155, 234, 255, 0.95) 28%, #ffffff 50%, rgba(155, 234, 255, 0.95) 72%, transparent 100%);
+}
+@keyframes ytdm-hyper-glint-2f {
+  0%, 42% {
+    opacity: 1;
+    transform: rotate(var(--grot, 0deg)) scale(calc(var(--gsc, 1) * 1.45));
+    filter: brightness(2.6);
+  }
+  43%, 82% {
+    opacity: 0.92;
+    transform: rotate(var(--grot, 0deg)) scale(calc(var(--gsc, 1) * 0.88));
+    filter: brightness(1.75);
+  }
+  83%, 100% {
+    opacity: 0;
+    transform: rotate(var(--grot, 0deg)) scale(0.15);
+    filter: brightness(1);
+  }
 }
 
 /* ===== Hiệu ứng bay vũ trụ (Cosmic Hyperdrive Wind) khi tải bình luận phụ ===== */

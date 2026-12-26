@@ -258,6 +258,21 @@
     return { above, likeHost };
   }
 
+  function findSubscribeButtonHost(above) {
+    if (!above || !above.isConnected) return null;
+    const btn = above.querySelector(
+      '#subscribe-button button, ytd-subscribe-button-renderer button, yt-subscribe-button-view-model button'
+    );
+    if (!btn) return null;
+    const host = btn.closest('#subscribe-button')
+      || btn.closest('ytd-subscribe-button-renderer')
+      || btn.closest('yt-subscribe-button-view-model')
+      || btn;
+    const r = host.getBoundingClientRect();
+    if (r.width < 32 || r.height < 18) return null;
+    return { subHost: host, subBtn: btn };
+  }
+
   function cleanupBorrowedLikeBarNow() {
     if (borrowDelayTimer) {
       clearTimeout(borrowDelayTimer);
@@ -268,6 +283,8 @@
     const st = borrowState;
     borrowState = null;
     if (st.askTimer) clearTimeout(st.askTimer);
+    if (st.subTimer) clearTimeout(st.subTimer);
+    if (st.glintTimer) clearTimeout(st.glintTimer);
     if (st.returnTimer) clearTimeout(st.returnTimer);
     if (st.thanksFadeTimer) clearTimeout(st.thanksFadeTimer);
     if (st.thanksRemoveTimer) clearTimeout(st.thanksRemoveTimer);
@@ -278,8 +295,14 @@
       st.above.classList.remove('ytdm-borrow-space');
     }
     if (st.likeHost && st.likeHost.isConnected) {
+      st.likeHost.inert = false;
       st.likeHost.classList.remove('ytdm-like-borrowed', 'ytdm-like-returned');
     }
+    if (st.subHost && st.subHost.isConnected) {
+      st.subHost.inert = false;
+      st.subHost.classList.remove('ytdm-like-borrowed', 'ytdm-like-returned');
+    }
+    if (st.subOrbEl && st.subOrbEl.parentElement) st.subOrbEl.remove();
     if (st.warpEl && st.warpEl.parentElement) st.warpEl.remove();
     if (st.barEl && st.barEl.parentElement) st.barEl.remove();
     if (st.noteEl && st.noteEl.parentElement) st.noteEl.remove();
@@ -373,14 +396,254 @@
     barEl.appendChild(burst);
   }
 
+  /* Hút nút Đăng ký / Đăng ký có chuông bay theo đường cong tăng tốc (chậm lúc đầu -> vút nhanh vào đầu thanh tiến trình)
+   * biến thành chấm sao chổi phát sáng của giai đoạn tải bình luận phụ! */
+  function launchSubscribeButtonBorrow(st, fromPrimary = true) {
+    if (!st || borrowState !== st || st.returning || st.subBorrowed) return;
+    const activateExtra = () => {
+      if (borrowState !== st || st.returning) return;
+      st.barEl.classList.remove('is-primary-fade');
+      st.barEl.classList.add('is-phase-extra', 'is-progressing');
+      if (st.pendingExtraRatio > 0.03) {
+        updateBorrowedLikeBar(st.pendingExtraRatio);
+      } else {
+        st.fillEl.style.setProperty('--ytdm-borrow-pct', '3%');
+      }
+      ensureCosmicWarpField(st);
+    };
+
+    const startSuction = () => {
+      if (borrowState !== st || st.returning) return;
+      // Reset fill về 0% trong khi thanh đang trống (opacity: 0)
+      st.fillEl.style.setProperty('--ytdm-borrow-pct', '3%');
+      const subFound = findSubscribeButtonHost(st.above);
+      if (!subFound || typeof document.createElement('div').animate !== 'function') {
+        activateExtra();
+        return;
+      }
+
+      const { subHost, subBtn } = subFound;
+      const aboveRect = st.above.getBoundingClientRect();
+      const subRect = subBtn.getBoundingClientRect();
+      const sLeft = subRect.left - aboveRect.left;
+      const sTop = subRect.top - aboveRect.top;
+      const sW = Math.max(36, subRect.width);
+      const sH = Math.max(24, subRect.height);
+
+      const barRect = st.barEl.getBoundingClientRect();
+      const eLeft = (barRect.left - aboveRect.left) + 2;
+      const eTop = (barRect.top - aboveRect.top) + barRect.height * 0.5 - 4;
+      const eW = 12;
+      const eH = 8;
+
+      st.subHost = subHost;
+      st.subBtn = subBtn;
+      st.subBorrowed = true;
+      subHost.inert = true;
+      subHost.classList.add('ytdm-like-borrowed');
+      if (settings.borrowLikeSfx !== false && typeof ytdmSound !== 'undefined') {
+        ytdmSound.playSubSuction();
+      }
+
+      // Đổi lời nhắn sang "mượn nút đăng ký nốt =))" với hiệu ứng mờ nổi mượt
+      if (st.noteEl && st.noteEl.isConnected && !st.isThanks) {
+        st.noteEl.textContent = t('borrowSubAsk');
+        st.noteEl.classList.remove('is-visible');
+        void st.noteEl.offsetWidth;
+        st.noteEl.classList.add('is-visible');
+      }
+
+      const orb = document.createElement('div');
+      orb.className = 'ytdm-sub-orb';
+      orb.style.left = `${sLeft.toFixed(1)}px`;
+      orb.style.top = `${sTop.toFixed(1)}px`;
+      orb.style.width = `${sW.toFixed(1)}px`;
+      orb.style.height = `${sH.toFixed(1)}px`;
+      st.above.appendChild(orb);
+      st.subOrbEl = orb;
+
+      // Keyframe đúng kiểu lực hút: bị hút kéo chậm sát nút Đăng ký (nhiều điểm dày) → vút tăng tốc cong nhẹ lên trên lao thẳng vào đầu thanh!
+      const dx = eLeft - sLeft;
+      const dy = eTop - sTop;
+      const anim = orb.animate([
+        {
+          left: `${sLeft.toFixed(1)}px`,
+          top: `${sTop.toFixed(1)}px`,
+          width: `${sW.toFixed(1)}px`,
+          height: `${sH.toFixed(1)}px`,
+          backgroundColor: 'rgba(255, 255, 255, 0.22)',
+          boxShadow: '0 0 6px rgba(255, 255, 255, 0.35)',
+          transform: 'scale(1, 1)',
+          offset: 0,
+        },
+        {
+          left: `${(sLeft + dx * 0.06).toFixed(1)}px`,
+          top: `${(sTop + sH * 0.28).toFixed(1)}px`,
+          width: `${Math.max(18, sW * 0.36).toFixed(1)}px`,
+          height: `${Math.max(12, sH * 0.44).toFixed(1)}px`,
+          backgroundColor: 'rgba(255, 255, 255, 0.68)',
+          boxShadow: '0 0 12px rgba(255, 255, 255, 0.8)',
+          transform: 'scale(1.12, 0.86)',
+          offset: 0.34,
+        },
+        {
+          left: `${(sLeft + dx * 0.28).toFixed(1)}px`,
+          top: `${(sTop + dy * 0.35 - 10).toFixed(1)}px`,
+          width: '14px',
+          height: '9px',
+          backgroundColor: 'rgba(255, 255, 255, 0.96)',
+          boxShadow: '0 0 14px 3px #ffffff, 0 0 24px 6px rgba(175, 232, 255, 0.85)',
+          transform: 'scale(1.35, 0.78)',
+          offset: 0.62,
+        },
+        {
+          left: `${(sLeft + dx * 0.72).toFixed(1)}px`,
+          top: `${(sTop + dy * 0.76 - 14).toFixed(1)}px`,
+          width: '16px',
+          height: '7px',
+          backgroundColor: '#ffffff',
+          boxShadow: '0 0 16px 4px #ffffff, 0 0 28px 8px rgba(155, 228, 255, 0.95)',
+          transform: 'scale(1.5, 0.72)',
+          offset: 0.84,
+        },
+        {
+          left: `${eLeft.toFixed(1)}px`,
+          top: `${eTop.toFixed(1)}px`,
+          width: `${eW}px`,
+          height: `${eH}px`,
+          backgroundColor: '#ffffff',
+          boxShadow: '0 0 12px 3px #ffffff, 0 0 24px 7px rgba(255, 225, 235, 0.95)',
+          transform: 'scale(1, 1)',
+          offset: 1,
+        },
+      ], {
+        duration: 540,
+        easing: 'cubic-bezier(0.45, 0.04, 0.22, 1)',
+        fill: 'forwards',
+      });
+
+      anim.onfinish = () => {
+        if (orb.parentElement) orb.remove();
+        if (st.subOrbEl === orb) st.subOrbEl = null;
+        activateExtra();
+      };
+      anim.oncancel = () => {
+        if (orb.parentElement) orb.remove();
+        if (st.subOrbEl === orb) st.subOrbEl = null;
+      };
+    };
+
+    if (fromPrimary && st.barEl.classList.contains('is-progressing')) {
+      // Đẩy đầy 100% pha 1 rồi mờ về thanh trống trước khi hút nút Đăng ký vào!
+      st.fillEl.style.setProperty('--ytdm-borrow-pct', '100%');
+      st.subTimer = setTimeout(() => {
+        st.subTimer = 0;
+        if (borrowState !== st || st.returning) return;
+        st.barEl.classList.add('is-primary-fade');
+        st.subTimer = setTimeout(() => {
+          st.subTimer = 0;
+          startSuction();
+        }, 240);
+      }, 140);
+    } else {
+      startSuction();
+    }
+  }
+
+  /* Bay trả chấm sao chổi ngược từ đầu 100% thanh tiến trình về đúng nút Đăng ký với độ nẩy giống nút Like! */
+  function launchSubscribeButtonReturn(st, curLeft) {
+    if (!st || !st.subHost || !st.subHost.isConnected || !st.above || !st.above.isConnected) return;
+    const subHost = st.subHost;
+    const subBtn = (st.subBtn && st.subBtn.isConnected) ? st.subBtn : subHost;
+    const aboveRect = st.above.getBoundingClientRect();
+    const subRect = subBtn.getBoundingClientRect();
+    const endLeft = subRect.left - aboveRect.left;
+    const endTop = subRect.top - aboveRect.top;
+    const endW = Math.max(36, subRect.width);
+    const endH = Math.max(24, subRect.height);
+
+    const startLeft = curLeft + st.targetW - 12;
+    const startTop = st.targetTop - 1;
+    const midLeft = startLeft + (endLeft - startLeft) * 0.52;
+    const midTop = Math.min(startTop, endTop) - 14;
+
+    const restoreSub = () => {
+      if (subHost && subHost.isConnected) {
+        subHost.inert = false;
+        subHost.classList.remove('ytdm-like-borrowed');
+        subHost.classList.add('ytdm-like-returned');
+        setTimeout(() => {
+          if (subHost && subHost.isConnected) subHost.classList.remove('ytdm-like-returned');
+        }, 420);
+      }
+    };
+
+    const orb = document.createElement('div');
+    orb.className = 'ytdm-sub-orb';
+    orb.style.left = `${startLeft.toFixed(1)}px`;
+    orb.style.top = `${startTop.toFixed(1)}px`;
+    orb.style.width = '12px';
+    orb.style.height = '8px';
+    st.above.appendChild(orb);
+    st.subOrbEl = orb;
+
+    if (typeof orb.animate === 'function') {
+      const anim = orb.animate([
+        {
+          left: `${startLeft.toFixed(1)}px`,
+          top: `${startTop.toFixed(1)}px`,
+          width: '12px',
+          height: '8px',
+          backgroundColor: '#ffffff',
+          boxShadow: '0 0 14px 3px rgba(155, 232, 255, 0.95)',
+          transform: 'scale(1.15, 0.85)',
+        },
+        {
+          left: `${midLeft.toFixed(1)}px`,
+          top: `${midTop.toFixed(1)}px`,
+          width: `${Math.max(22, endW * 0.45).toFixed(1)}px`,
+          height: `${Math.max(14, endH * 0.52).toFixed(1)}px`,
+          backgroundColor: 'rgba(255, 255, 255, 0.52)',
+          boxShadow: '0 0 10px rgba(165, 230, 255, 0.65)',
+          transform: 'scale(1.06, 0.94)',
+          offset: 0.48,
+        },
+        {
+          left: `${endLeft.toFixed(1)}px`,
+          top: `${endTop.toFixed(1)}px`,
+          width: `${endW.toFixed(1)}px`,
+          height: `${endH.toFixed(1)}px`,
+          backgroundColor: 'rgba(255, 255, 255, 0.16)',
+          boxShadow: '0 0 0px rgba(255, 255, 255, 0)',
+          transform: 'scale(1.04, 0.96)',
+        },
+      ], {
+        duration: 460,
+        easing: 'cubic-bezier(0.22, 1.24, 0.36, 1)',
+        fill: 'forwards',
+      });
+      anim.onfinish = () => {
+        if (orb.parentElement) orb.remove();
+        if (st.subOrbEl === orb) st.subOrbEl = null;
+        restoreSub();
+      };
+      anim.oncancel = () => {
+        if (orb.parentElement) orb.remove();
+        if (st.subOrbEl === orb) st.subOrbEl = null;
+        restoreSub();
+      };
+    } else {
+      if (orb.parentElement) orb.remove();
+      restoreSub();
+    }
+  }
+
   function startBorrowedLikeBar(phase = 'primary', skipDelay = false) {
     if (settings.borrowLikeBar === false) return;
     if (borrowState && !borrowState.returning) {
-      // Đã mượn sẵn từ pha tải mật độ chính → chỉ chuyển sang pha tải bình luận phụ (bật gió sao vũ trụ + glow + lơ lửng)!
-      if (phase === 'extra') {
-        borrowState.barEl.classList.add('is-phase-extra');
-        borrowState.fillEl.style.setProperty('--ytdm-borrow-pct', '3%');
-        ensureCosmicWarpField(borrowState);
+      // Đã mượn sẵn từ pha tải mật độ chính → mờ thanh trắng về rỗng rồi hút luôn nút Đăng ký vào làm chấm sao chổi Pha 2!
+      if (phase === 'extra' && !borrowState.subBorrowed && !borrowState.barEl.classList.contains('is-phase-extra')) {
+        launchSubscribeButtonBorrow(borrowState, true);
       }
       return;
     }
@@ -440,7 +703,7 @@
     const targetTop = 31;
 
     const barEl = document.createElement('div');
-    barEl.className = 'ytdm-borrow-bar' + (phase === 'extra' ? ' is-phase-extra' : '');
+    barEl.className = 'ytdm-borrow-bar';
     barEl.style.left = `${targetLeft.toFixed(1)}px`;
     barEl.style.top = `${targetTop}px`;
     barEl.style.width = `${targetW}px`;
@@ -471,12 +734,21 @@
       dot.style.setProperty('--sdel', `${sp.del}s`);
       sparksWrap.appendChild(dot);
     }
+    // Hộp chứa sparkle flash 2-frame ngẫu nhiên quanh thanh khi đạt >= 80% Hyperdrive
+    const glintsWrap = document.createElement('div');
+    glintsWrap.className = 'ytdm-hyper-glints';
+
     fillEl.appendChild(sparksWrap);
-    barEl.appendChild(fillEl);
+    barEl.append(fillEl, glintsWrap);
     above.appendChild(barEl);
+
+    if (settings.borrowLikeSfx !== false && typeof ytdmSound !== 'undefined') {
+      ytdmSound.playBorrowMorph();
+    }
 
     // Ẩn mượt nút Like/Dislike thật (giữ nguyên khung chiếm chỗ để nút Chia sẻ không bị nhảy lệch)
     likeHost.classList.remove('ytdm-like-returned');
+    likeHost.inert = true;
     likeHost.classList.add('ytdm-like-borrowed');
 
     // Hoạt ảnh nẩy FLIP: nút Like/Dislike bật vồng lên trên phải rồi thu gọn thành thanh tiến trình mảnh!
@@ -539,8 +811,15 @@
     const st = {
       above,
       likeHost,
+      subHost: null,
+      subBtn: null,
+      subBorrowed: false,
+      subOrbEl: null,
+      subTimer: 0,
+      pendingExtraRatio: 0,
       barEl,
       fillEl,
+      glintsWrap,
       noteEl,
       warpEl: null,
       targetLeft,
@@ -551,15 +830,25 @@
       isThanks: false,
       trackRaf: 0,
       askTimer: 0,
+      glintTimer: 0,
       returnTimer: 0,
       thanksFadeTimer: 0,
       thanksRemoveTimer: 0,
       warpRemoveTimer: 0,
     };
     borrowState = st;
-    if (phase === 'extra') {
-      ensureCosmicWarpField(st);
-    }
+
+    st.askTimer = setTimeout(() => {
+      st.askTimer = 0;
+      if (borrowState !== st || st.returning) return;
+      if (phase === 'extra') {
+        noteEl.classList.add('is-visible');
+        launchSubscribeButtonBorrow(st, false);
+      } else {
+        barEl.classList.add('is-progressing');
+        noteEl.classList.add('is-visible');
+      }
+    }, 440);
 
     // Bám sát trục Y giữa ngang hàng nút Like/Chia sẻ theo thời gian thực (~10Hz để tránh layout thrash 60-240Hz)
     let lastSyncMs = 0;
@@ -595,13 +884,6 @@
       st.trackRaf = requestAnimationFrame(syncNotePos);
     };
     st.trackRaf = requestAnimationFrame(syncNotePos);
-
-    st.askTimer = setTimeout(() => {
-      st.askTimer = 0;
-      if (borrowState !== st || st.returning) return;
-      barEl.classList.add('is-progressing');
-      noteEl.classList.add('is-visible');
-    }, 440);
   }
 
   function updateBorrowedLikeBar(ratio) {
@@ -611,6 +893,11 @@
     }
     if (!borrowState || borrowState.returning) return;
     const r = Math.max(0.03, Math.min(1, Number(ratio) || 0));
+    // Nếu đang chờ hoạt ảnh hút nút Đăng ký vào đầu thanh → lưu tạm tiến độ Pha 2 để bung ra ngay khi chấm đáp xuống!
+    if (borrowState.subTimer || borrowState.subOrbEl) {
+      borrowState.pendingExtraRatio = r;
+      return;
+    }
     const pct = Math.max(3, Math.min(100, Math.round(r * 1000) / 10));
     borrowState.fillEl.style.setProperty('--ytdm-borrow-pct', `${pct}%`);
     if (!borrowState.barEl.classList.contains('is-progressing') && !borrowState.askTimer) {
@@ -629,8 +916,40 @@
 
       const isMid = r >= 0.46 && r < 0.76;
       const isMax = r >= 0.76;
+      const isSpark = r >= 0.80;
       borrowState.barEl.classList.toggle('is-hyper-mid', isMid);
       borrowState.barEl.classList.toggle('is-hyper-max', isMax);
+      borrowState.barEl.classList.toggle('is-hyper-spark', isSpark);
+      if (isSpark && !borrowState.glintTimer && borrowState.glintsWrap) {
+        const stRef = borrowState;
+        const spawnRandomGlint = () => {
+          stRef.glintTimer = 0;
+          if (borrowState !== stRef || stRef.returning || !stRef.glintsWrap || !stRef.glintsWrap.isConnected) return;
+          if (!stRef.barEl.classList.contains('is-hyper-spark')) return;
+          const gl = document.createElement('span');
+          gl.className = 'ytdm-h-glint';
+          // Ngẫu nhiên trên phạm vi rộng quanh thanh tiến trình (cả trên, dưới và hai đầu thanh)
+          const gx = (Math.random() * 106 - 3).toFixed(1);
+          const gy = (Math.random() * 100).toFixed(1);
+          const gsc = (0.78 + Math.random() * 0.72).toFixed(2);
+          const grot = (Math.random() * 38 - 19).toFixed(1);
+          gl.style.setProperty('--gx', `${gx}%`);
+          gl.style.setProperty('--gy', `${gy}%`);
+          gl.style.setProperty('--gsc', gsc);
+          gl.style.setProperty('--grot', `${grot}deg`);
+          stRef.glintsWrap.appendChild(gl);
+          setTimeout(() => { if (gl.parentElement) gl.remove(); }, 150);
+          const nextDelay = 115 + Math.round(Math.random() * 135);
+          stRef.glintTimer = setTimeout(spawnRandomGlint, nextDelay);
+        };
+        spawnRandomGlint();
+      }
+      if (isSpark && !borrowState.hyperSfxPlayed) {
+        borrowState.hyperSfxPlayed = true;
+        if (settings.borrowLikeSfx !== false && typeof ytdmSound !== 'undefined') {
+          ytdmSound.playHyperOverdrive();
+        }
+      }
       if (toastEl && toastEl.isConnected) {
         toastEl.style.setProperty('--ytdm-shake', `${(0.35 + od * 1.45).toFixed(2)}px`);
         toastEl.classList.toggle('is-hyper-mid', isMid);
@@ -657,10 +976,14 @@
     if (st.returning) return;
     st.returning = true;
     if (st.askTimer) { clearTimeout(st.askTimer); st.askTimer = 0; }
+    if (st.subTimer) { clearTimeout(st.subTimer); st.subTimer = 0; }
+    if (st.glintTimer) { clearTimeout(st.glintTimer); st.glintTimer = 0; }
+    if (st.subOrbEl && st.subOrbEl.parentElement) { st.subOrbEl.remove(); st.subOrbEl = null; }
+    st.barEl.classList.remove('is-primary-fade');
 
     // Đẩy sáng đầy 100% + hiệu ứng "Supernova Warp Exit" (loé trắng-xanh + sao 4 cánh + vòng xung kích kép + 16 tia sao!)
     const wasExtra = st.barEl.classList.contains('is-phase-extra');
-    st.barEl.classList.remove('is-hyper-mid', 'is-hyper-max');
+    st.barEl.classList.remove('is-hyper-mid', 'is-hyper-max', 'is-hyper-spark');
     st.barEl.classList.add('is-progressing');
     st.barEl.style.setProperty('--ytdm-od', '1');
     st.fillEl.style.setProperty('--ytdm-borrow-pct', '100%');
@@ -675,6 +998,9 @@
     if (wasExtra) {
       st.barEl.classList.add('is-warp-finish');
       spawnWarpFinishBurst(st.barEl);
+      if (settings.borrowLikeSfx !== false && typeof ytdmSound !== 'undefined') {
+        ytdmSound.playWarpSupernova();
+      }
     }
     if (st.warpEl && st.warpEl.isConnected) {
       st.warpEl.classList.add('is-ending');
@@ -706,6 +1032,14 @@
       st.barEl.style.left = `${curLeft.toFixed(1)}px`;
       st.barEl.classList.remove('is-progressing');
 
+      // Bay trả nút Đăng ký song song với thanh tiến trình bay về nút Like!
+      if (st.subBorrowed && st.subHost) {
+        launchSubscribeButtonReturn(st, curLeft);
+      }
+      if (settings.borrowLikeSfx !== false && typeof ytdmSound !== 'undefined') {
+        ytdmSound.playBorrowReturn(Boolean(st.subBorrowed));
+      }
+
       const midLeft = curLeft + (endLeft - curLeft) * 0.48;
       const midTop = Math.min(st.targetTop, endTop) - 8;
       const midW = st.targetW + (endW - st.targetW) * 0.52;
@@ -718,6 +1052,7 @@
           st.above.classList.remove('ytdm-borrow-space');
         }
         if (st.likeHost && st.likeHost.isConnected) {
+          st.likeHost.inert = false;
           st.likeHost.classList.remove('ytdm-like-borrowed');
           st.likeHost.classList.add('ytdm-like-returned');
           setTimeout(() => {
@@ -2046,7 +2381,9 @@
     if (settings.lang !== prev.lang) {
       if (p) syncHeatmapSettingsMenuItem(p);
       if (borrowState && borrowState.noteEl && borrowState.noteEl.isConnected) {
-        borrowState.noteEl.textContent = t(borrowState.isThanks ? 'borrowThanks' : 'borrowAsk');
+        borrowState.noteEl.textContent = t(
+          borrowState.isThanks ? 'borrowThanks' : (borrowState.subBorrowed ? 'borrowSubAsk' : 'borrowAsk')
+        );
       }
       if (toastEl && toastEl.classList.contains('show') && activeToastI18n) {
         renderToastContent(toastEl, t(activeToastI18n.key, activeToastI18n.vars), false);

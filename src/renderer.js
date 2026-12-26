@@ -592,42 +592,16 @@ class YtdmRenderer {
       }
     }
 
-    // Khi mới bắt đầu tải (chưa có đủ bình luận mốc thời gian): hiện đường nền phẳng mượt sẵn sàng
-    // để ngay khi đợt bình luận đầu tiên đổ về, các ngọn sóng tự nhô lên & uốn lượn theo thời gian thực!
-    if (timedTotal < 2) {
-      const flatYs = new Float32Array(BINS);
-      flatYs.fill(31);
+    // Video có dưới 10 bình luận hoặc không có bình luận dấu mốc thời gian nào → tắt hoàn toàn sóng nhiệt!
+    if (src.length < 10 || timedTotal < 1) {
       this._heatmapBins = null;
       this._heatmapPeakRatios = [];
-      const canMorphFlat = Boolean(
-        !justCompleted &&
-        this._heatmapCurveYs &&
-        this._heatmapCurveYs.length === BINS &&
-        wrap.classList.contains('is-ready')
-      );
-      if (canMorphFlat) {
-        this._heatmapTargetYs = flatYs;
-        this._heatmapMorphing = true;
-      } else {
-        this._heatmapCurveYs = flatYs;
-        this._heatmapTargetYs = null;
-        this._heatmapMorphing = false;
-        this._lastHeatmapDotRatio = -1;
-        this._heatmapPrevRatio = -1;
-        this._applyHeatmapSvgPath(flatYs);
-      }
-      this._syncHeatmapBounds();
-      wrap.classList.toggle('is-pinned', Boolean(this.settings.pinHeatmap));
-      wrap.classList.add('is-ready');
-      this._updateHeatmapDot(this.video ? (this.video.currentTime || 0) : 0);
-      if (justCompleted) {
-        const isPinnedHm = Boolean(this.settings.pinHeatmap);
-        if (isPinnedHm || wrap.classList.contains('is-hovering') || (this._heatmapBarBox && this._heatmapBarBox.matches(':hover'))) {
-          this._playHeatmapSweep();
-        } else {
-          this._heatmapPendingSweep = true;
-        }
-      }
+      this._heatmapCurveYs = null;
+      this._heatmapTargetYs = null;
+      this._heatmapMorphing = false;
+      this._heatmapPendingSweep = false;
+      wrap.classList.remove('is-ready', 'is-sweeping', 'is-peak-peek');
+      if (this._heatmapTip) this._heatmapTip.classList.remove('show');
       return;
     }
 

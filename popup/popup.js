@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const CHECKS = ['enabled', 'showAvatar', 'showName', 'showMedia', 'showShadow', 'highlightComments', 'depthOfField', 'showComposer', 'virtualComment', 'dimOnPost', 'soundEffects', 'useTimestamps', 'showHeatmap', 'borrowLikeBar', 'extraIncludeText', 'extraIncludeTimestamps', 'extraIncludeMedia'];
+  const CHECKS = ['enabled', 'showAvatar', 'showName', 'showMedia', 'showShadow', 'highlightComments', 'depthOfField', 'showComposer', 'virtualComment', 'dimOnPost', 'soundEffects', 'useTimestamps', 'showHeatmap', 'borrowLikeBar', 'borrowLikeSfx', 'extraIncludeText', 'extraIncludeTimestamps', 'extraIncludeMedia'];
   const RANGE_KEYS = ['density', 'speed', 'fontScale', 'opacity', 'area', 'maxChars', 'extraFetchLimit', 'dofBlur'];
   const STATIC_TEXT_IDS = [
     ['lbl-subtitle', 'subtitle'],
@@ -33,6 +33,7 @@
     ['lbl-useTimestamps', 'useTimestamps'],
     ['lbl-showHeatmap', 'showHeatmap'],
     ['lbl-borrowLikeBar', 'borrowLikeBar'],
+    ['lbl-borrowLikeSfx', 'borrowLikeSfx'],
     ['lbl-tabSettings', 'tabSettings'],
     ['lbl-tabProfiles', 'tabProfiles'],
     ['createProfileBtn', 'btnSaveNew'],

@@ -4,7 +4,7 @@ const YTDM_DEFAULTS = Object.freeze({
   lang: 'auto',        // 'auto' | 'en' | 'vi' | 'ja' | 'zh' | 'ko'
   density: 100,        // số bình luận / phút video (1 – 100)
   speed: 0.9,          // hệ số tốc độ bay
-  fontScale: 0.6,      // hệ số cỡ chữ (0.1 – 1.8)
+  fontScale: 0.4,      // hệ số cỡ chữ (0.1 – 1.8)
   opacity: 1,          // độ mờ 0.2 – 1
   area: 1,             // tỉ lệ chiều cao player dùng để hiển thị (100%)
   maxChars: 60,        // cắt bớt bình luận quá dài
@@ -16,7 +16,7 @@ const YTDM_DEFAULTS = Object.freeze({
   depthOfField: false, // độ sâu trường ảnh 3D (bình luận ở xa mờ hơn, bấm vào tiến lại gần rõ nét)
   dofBlur: 3.1,        // độ mờ tối đa cho bình luận ở xa nhất (0.5 – 6.0 px)
   showComposer: true,  // ô nhập bình luận trên thanh điều khiển
-  virtualComment: true, // bình luận ảo: chỉ bay trên video, không đăng thật xuống YouTube
+  virtualComment: false, // bình luận ảo: chỉ bay trên video, không đăng thật xuống YouTube
   dimOnPost: true,     // làm tối nền video trong lúc chạy hoạt ảnh đăng bình luận
   soundEffects: true,  // hiệu ứng âm thanh khi gửi bình luận & chữ bay vào dòng
   launchAnim: 'curved', // 'curved' (bay cong uốn lượn ngẫu nhiên) | 'float' (bay lơ lửng thẳng)
@@ -24,10 +24,11 @@ const YTDM_DEFAULTS = Object.freeze({
   showHeatmap: true,   // bản đồ sóng nhiệt mật độ bình luận mốc thời gian ngay trên thanh tua YouTube
   pinHeatmap: false,   // luôn ghim hiển thị sóng nhiệt (kể cả khi ẩn thanh điều khiển)
   borrowLikeBar: true, // Easter Egg: mượn nút Like/Dislike biến thành thanh tiến trình tải bình luận
-  extraFetchLimit: 1800, // tải thêm phụ tối đa N bình luận sau khi đủ mật độ (ưu tiên mốc thời gian)
-  extraIncludeText: true,       // pha tải phụ: lấy thêm bình luận văn bản thường
+  borrowLikeSfx: true, // Âm thanh hiệu ứng cho Easter Egg thanh tiến trình mượn nút
+  extraFetchLimit: 700, // tải thêm phụ tối đa N bình luận sau khi đủ mật độ (ưu tiên mốc thời gian)
+  extraIncludeText: false,      // pha tải phụ: lấy thêm bình luận văn bản thường
   extraIncludeTimestamps: true, // pha tải phụ: lấy thêm bình luận dấu mốc thời gian
-  extraIncludeMedia: true,      // pha tải phụ: lấy thêm bình luận ảnh / GIF
+  extraIncludeMedia: false,     // pha tải phụ: lấy thêm bình luận ảnh / GIF
 });
 
 /* Các thiết lập cần chọn lại danh sách bình luận khi thay đổi. */
@@ -75,6 +76,7 @@ function ytdmSanitizeSettings(raw) {
     showHeatmap: s.showHeatmap === undefined ? d.showHeatmap : Boolean(s.showHeatmap),
     pinHeatmap: s.pinHeatmap === undefined ? d.pinHeatmap : Boolean(s.pinHeatmap),
     borrowLikeBar: s.borrowLikeBar === undefined ? d.borrowLikeBar : Boolean(s.borrowLikeBar),
+    borrowLikeSfx: s.borrowLikeSfx === undefined ? d.borrowLikeSfx : Boolean(s.borrowLikeSfx),
     extraFetchLimit: Math.round(ytdmClampNum(s.extraFetchLimit, 0, 5000, d.extraFetchLimit) / 100) * 100,
     extraIncludeText: s.extraIncludeText === undefined ? d.extraIncludeText : Boolean(s.extraIncludeText),
     extraIncludeTimestamps: s.extraIncludeTimestamps === undefined ? d.extraIncludeTimestamps : Boolean(s.extraIncludeTimestamps),

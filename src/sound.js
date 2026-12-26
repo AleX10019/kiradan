@@ -275,6 +275,240 @@ class YtdmSoundEngine {
       this.warmUp().then(trigger);
     }
   }
+
+  /* ===== Bộ âm thanh tổng hợp Web Audio cho Easter Egg thanh tiến trình mượn nút ===== */
+  _makeNoiseBuf(ctx, durSec = 0.5) {
+    const len = Math.max(1, Math.floor(ctx.sampleRate * durSec));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
+    return buf;
+  }
+
+  /* 1. Nhấc nút Like/Dislike lên biến thành thanh tiến trình: tiếng pop thủy tinh đàn hồi trượt cao */
+  playBorrowMorph() {
+    const ctx = this._ensureContext();
+    if (!ctx) return;
+    try {
+      const t = ctx.currentTime + 0.005;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(250, t);
+      osc.frequency.exponentialRampToValueAtTime(640, t + 0.16);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.18, t + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.21);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.22);
+
+      // Chạm đích nẩy nhẹ ở 0.26s
+      const osc2 = ctx.createOscillator();
+      const g2 = ctx.createGain();
+      osc2.type = 'triangle';
+      osc2.frequency.setValueAtTime(780, t + 0.22);
+      osc2.frequency.exponentialRampToValueAtTime(980, t + 0.30);
+      g2.gain.setValueAtTime(0.0001, t + 0.22);
+      g2.gain.linearRampToValueAtTime(0.09, t + 0.235);
+      g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
+      osc2.connect(g2);
+      g2.connect(ctx.destination);
+      osc2.start(t + 0.22);
+      osc2.stop(t + 0.35);
+    } catch (_) { /* ignore */ }
+  }
+
+  /* 2. Hút nút Đăng ký theo đường cong tăng tốc vào đầu thanh tiến trình + tiếng khóa từ tính khi đáp xuống */
+  playSubSuction() {
+    const ctx = this._ensureContext();
+    if (!ctx) return;
+    try {
+      const t = ctx.currentTime + 0.005;
+      // Gió hút tăng tốc bandpass (chậm lúc đầu -> vút cao sắc)
+      const noise = ctx.createBufferSource();
+      noise.buffer = this._makeNoiseBuf(ctx, 0.56);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 3.2;
+      bp.frequency.setValueAtTime(220, t);
+      bp.frequency.exponentialRampToValueAtTime(2600, t + 0.48);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, t);
+      ng.gain.linearRampToValueAtTime(0.14, t + 0.22);
+      ng.gain.linearRampToValueAtTime(0.22, t + 0.45);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.54);
+      noise.connect(bp);
+      bp.connect(ng);
+      ng.connect(ctx.destination);
+      noise.start(t);
+      noise.stop(t + 0.55);
+
+      // Tiếng zip lực hút đồng bộ quỹ đạo
+      const zip = ctx.createOscillator();
+      const zg = ctx.createGain();
+      zip.type = 'sine';
+      zip.frequency.setValueAtTime(175, t);
+      zip.frequency.exponentialRampToValueAtTime(340, t + 0.24);
+      zip.frequency.exponentialRampToValueAtTime(1240, t + 0.49);
+      zg.gain.setValueAtTime(0.0001, t);
+      zg.gain.linearRampToValueAtTime(0.14, t + 0.18);
+      zg.gain.exponentialRampToValueAtTime(0.0001, t + 0.52);
+      zip.connect(zg);
+      zg.connect(ctx.destination);
+      zip.start(t);
+      zip.stop(t + 0.53);
+
+      // Tiếng "tinh!" khóa từ tính khi chấm sao chổi đáp trúng đầu thanh ở ~0.50s
+      const ping = ctx.createOscillator();
+      const pg = ctx.createGain();
+      ping.type = 'sine';
+      ping.frequency.setValueAtTime(1320, t + 0.49);
+      ping.frequency.exponentialRampToValueAtTime(1760, t + 0.59);
+      pg.gain.setValueAtTime(0.0001, t + 0.49);
+      pg.gain.linearRampToValueAtTime(0.16, t + 0.505);
+      pg.gain.exponentialRampToValueAtTime(0.0001, t + 0.72);
+      ping.connect(pg);
+      pg.connect(ctx.destination);
+      ping.start(t + 0.49);
+      ping.stop(t + 0.73);
+    } catch (_) { /* ignore */ }
+  }
+
+  /* 3. Chạm ngưỡng 80% Hyperdrive Overdrive: âm nạp plasma trắng-xanh + 3 tia spark lấp lánh */
+  playHyperOverdrive() {
+    const ctx = this._ensureContext();
+    if (!ctx) return;
+    try {
+      const t = ctx.currentTime + 0.005;
+      // Nạp năng lượng plasma tăng dần
+      const hum = ctx.createOscillator();
+      const hg = ctx.createGain();
+      hum.type = 'triangle';
+      hum.frequency.setValueAtTime(392, t);
+      hum.frequency.exponentialRampToValueAtTime(784, t + 0.34);
+      hg.gain.setValueAtTime(0.0001, t);
+      hg.gain.linearRampToValueAtTime(0.11, t + 0.14);
+      hg.gain.exponentialRampToValueAtTime(0.0001, t + 0.38);
+      hum.connect(hg);
+      hg.connect(ctx.destination);
+      hum.start(t);
+      hum.stop(t + 0.39);
+
+      // 3 tiếng spark tinh thể lấp lánh nhẹ
+      const freqs = [2093, 2637, 3136];
+      for (let i = 0; i < freqs.length; i++) {
+        const st = t + i * 0.085;
+        const sp = ctx.createOscillator();
+        const sg = ctx.createGain();
+        sp.type = 'sine';
+        sp.frequency.setValueAtTime(freqs[i], st);
+        sg.gain.setValueAtTime(0.0001, st);
+        sg.gain.linearRampToValueAtTime(0.065, st + 0.012);
+        sg.gain.exponentialRampToValueAtTime(0.0001, st + 0.13);
+        sp.connect(sg);
+        sg.connect(ctx.destination);
+        sp.start(st);
+        sp.stop(st + 0.14);
+      }
+    } catch (_) { /* ignore */ }
+  }
+
+  /* 4. Hoàn tất 100% Supernova Warp Exit: bass punch gọn + hợp âm pha lê Cmaj9 tỏa sáng + bụi sao */
+  playWarpSupernova() {
+    const ctx = this._ensureContext();
+    if (!ctx) return;
+    try {
+      const t = ctx.currentTime + 0.005;
+      // Sub-punch gọn đầy uy lực
+      const sub = ctx.createOscillator();
+      const subG = ctx.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(135, t);
+      sub.frequency.exponentialRampToValueAtTime(42, t + 0.14);
+      subG.gain.setValueAtTime(0.0001, t);
+      subG.gain.linearRampToValueAtTime(0.26, t + 0.012);
+      subG.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+      sub.connect(subG);
+      subG.connect(ctx.destination);
+      sub.start(t);
+      sub.stop(t + 0.24);
+
+      // Hợp âm pha lê nở rộng (C6, E6, G6, D7)
+      const chord = [1046.5, 1318.5, 1568.0, 2349.3];
+      for (let i = 0; i < chord.length; i++) {
+        const st = t + i * 0.022;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = i === 0 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(chord[i], st);
+        g.gain.setValueAtTime(0.0001, st);
+        g.gain.linearRampToValueAtTime(0.095 - i * 0.012, st + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, st + 0.56);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(st);
+        osc.stop(st + 0.58);
+      }
+
+      // Bụi sao cao tần tung tóe
+      const dust = ctx.createBufferSource();
+      dust.buffer = this._makeNoiseBuf(ctx, 0.36);
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(3800, t);
+      const dg = ctx.createGain();
+      dg.gain.setValueAtTime(0.0001, t);
+      dg.gain.linearRampToValueAtTime(0.09, t + 0.025);
+      dg.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
+      dust.connect(hp);
+      hp.connect(dg);
+      dg.connect(ctx.destination);
+      dust.start(t);
+      dust.stop(t + 0.36);
+    } catch (_) { /* ignore */ }
+  }
+
+  /* 5. Trả nút Like (& Đăng ký) bay về đúng chỗ: trượt êm xuống + tiếng đáp đàn hồi kép */
+  playBorrowReturn(hasSub = false) {
+    const ctx = this._ensureContext();
+    if (!ctx) return;
+    try {
+      const t = ctx.currentTime + 0.005;
+      const swoop = ctx.createOscillator();
+      const sg = ctx.createGain();
+      swoop.type = 'sine';
+      swoop.frequency.setValueAtTime(620, t);
+      swoop.frequency.exponentialRampToValueAtTime(290, t + 0.24);
+      sg.gain.setValueAtTime(0.0001, t);
+      sg.gain.linearRampToValueAtTime(0.12, t + 0.03);
+      sg.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+      swoop.connect(sg);
+      sg.connect(ctx.destination);
+      swoop.start(t);
+      swoop.stop(t + 0.29);
+
+      // Tiếng đáp đàn hồi nút Like (và nút Đăng ký lệch 65ms)
+      const lands = hasSub ? [0.34, 0.41] : [0.36];
+      const freqs = [520, 660];
+      for (let i = 0; i < lands.length; i++) {
+        const lt = t + lands[i];
+        const pop = ctx.createOscillator();
+        const pg = ctx.createGain();
+        pop.type = 'sine';
+        pop.frequency.setValueAtTime(freqs[i], lt);
+        pop.frequency.exponentialRampToValueAtTime(freqs[i] * 1.25, lt + 0.055);
+        pg.gain.setValueAtTime(0.0001, lt);
+        pg.gain.linearRampToValueAtTime(0.13, lt + 0.012);
+        pg.gain.exponentialRampToValueAtTime(0.0001, lt + 0.11);
+        pop.connect(pg);
+        pg.connect(ctx.destination);
+        pop.start(lt);
+        pop.stop(lt + 0.12);
+      }
+    } catch (_) { /* ignore */ }
+  }
 }
 
 const ytdmSound = new YtdmSoundEngine();

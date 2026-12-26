@@ -6,7 +6,14 @@ Chrome / Brave / Edge extension (Manifest V3) that turns YouTube comments into *
 
 ---
 
-## What's New in v2.3 / Có gì mới ở v2.3
+## What's New in v2.4 / Có gì mới ở v2.4
+
+- **Subscribe Button Comet Suction Easter Egg + Full Sound Pack:** When transitioning from Phase 1 into Phase 2 background scanning, the Subscribe button gets sucked along an accelerating curve into the progress bar's glowing comet dot (with full interaction lockout via `inert` until smoothly returned on completion), paired with 5 synthesized Web Audio sound effects (toggleable via **Easter Egg: Progress bar sound effects** in the popup).
+- **2-Frame Randomized Hyperdrive Sparkle Flashes (`>= 80%`):** Sharp 2-frame white-cyan impact sparkles pop across random positions around the progress bar during final overdrive acceleration.
+- **Smarter Heatmap Eligibility:** Automatically disables the highlight heatmap on videos with fewer than `10` comments or `0` timestamped comments.
+- **Updated Default Profile:** Refined out-of-the-box defaults (`fontScale: 0.4`, `virtualComment: false`, `extraFetchLimit: 700`, `extraIncludeTimestamps: true`, `extraIncludeText: false`, `extraIncludeMedia: false`, `borrowLikeSfx: true`).
+
+### Previous Highlights (v2.3)
 
 - **Hyperdrive Overdrive & Supernova Warp Exit:** As the background extra-comment scan accelerates toward `100%`, the progress bar escalates with high-speed turbulence vibration and shifts smoothly into glowing white-cyan plasma, finishing with a 4-point anamorphic star flare, dual concentric shockwave rings, and 16 radial starburst particles.
 - **Accurate Adaptive Progress Counting:** Reads the video's real total comment count (subtracting known reply counts) so videos with fewer comments than the configured density or extra-scan limit count accurately up to the actual total and synchronize the borrowed progress bar smoothly from `0%` to `100%`.

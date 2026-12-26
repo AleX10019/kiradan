@@ -1979,6 +1979,8 @@
     }, 140);
   }
 
+  let suppressKiraLangSync = false;
+
   if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'sync') return;
@@ -2018,6 +2020,13 @@
       if (toastEl && toastEl.classList.contains('show') && activeToastI18n) {
         renderToastContent(toastEl, t(activeToastI18n.key, activeToastI18n.vars), false);
       }
+      if (!suppressKiraLangSync) {
+        try {
+          window.dispatchEvent(new CustomEvent('yt-kira-lang-sync', {
+            detail: { lang: settings.lang, source: 'kiradan' }
+          }));
+        } catch (_) { /* ignore */ }
+      }
     }
 
     if (!currentVid) return;
@@ -2046,6 +2055,20 @@
     document.addEventListener('yt-navigate-finish', onNavigate);
     document.addEventListener('yt-page-data-updated', onNavigate);
     window.addEventListener('popstate', onNavigate);
+    // Đồng bộ ngôn ngữ tức thì 2 chiều giữa KiraDan ↔ KiraGlass
+    window.addEventListener('yt-kira-lang-sync', (ev) => {
+      const d = ev && ev.detail;
+      if (!d || d.source === 'kiradan' || !d.lang) return;
+      if (!['vi', 'en', 'ja', 'zh', 'ko'].includes(d.lang)) return;
+      if (settings.lang === d.lang) return;
+      suppressKiraLangSync = true;
+      try {
+        if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.sync) {
+          chrome.storage.sync.set({ lang: d.lang });
+        }
+      } catch (_) { /* ignore */ }
+      setTimeout(() => { suppressKiraLangSync = false; }, 120);
+    });
     // Dự phòng khi sự kiện SPA bị bỏ lỡ / nút bị YouTube vẽ lại (bỏ qua hoàn toàn khi tab đang ẩn)
     setInterval(() => {
       if (document.hidden) return;

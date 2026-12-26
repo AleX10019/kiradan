@@ -2230,11 +2230,11 @@
               } else if (totalAddedExtra > 0) {
                 // Video nhiều bình luận hơn giới hạn → báo đã quét xong đúng mức giới hạn người dùng đặt
                 toast(t('toastExtraLimitDone', {
-                  limit: Math.min(totalScanned, planExtra) || planExtra,
+                  limit: Math.min(totalScanned, finalExtraTotal) || finalExtraTotal,
                   added: totalAddedExtra,
                 }), 3200);
               } else if (totalScanned > 0) {
-                toast(t('toastExtraDoneNone', { scanned: Math.min(totalScanned, planExtra) || planExtra }), 2400);
+                toast(t('toastExtraDoneNone', { scanned: Math.min(totalScanned, finalExtraTotal) || finalExtraTotal }), 2400);
               } else {
                 hideToast();
               }
@@ -2253,8 +2253,9 @@
           }
           finishBorrowedLikeBar(false);
           const totalScanned = Math.max(0, store.items.length - baseCount);
+          const fallbackTotal = Math.max(1, extraCap);
           publishExtraStatus(totalScanned > 0
-            ? { state: 'done', videoId: vid, cur: totalScanned, total: planExtra, added: totalAddedExtra }
+            ? { state: 'done', videoId: vid, cur: totalScanned, total: fallbackTotal, added: totalAddedExtra }
             : null, true);
           if (totalAddedExtra > 0 && vid === currentVid) {
             toast(t('toastExtraAdded', { n: totalAddedExtra }), 2600);
@@ -2273,7 +2274,9 @@
     } catch (e) {
       if (e && e.name === 'AbortError') return;
       console.debug('[KiraDan]', e);
-      toast(t('toastLoadError'), 3000);
+      if (!store || !store.items || !store.items.length) {
+        toast(t('toastLoadError'), 3000);
+      }
     } finally {
       if (loadAbort === ac) loadAbort = null;
     }

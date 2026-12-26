@@ -19,7 +19,13 @@
   const stores = new Map();
   const userComments = new Map(); // videoId → [{ id, text, author, avatar, time, laneFrac }]
 
-  const t = (key, vars) => ytdmT(settings.lang, key, vars);
+  let lastTranslated = null;
+  let activeToastI18n = null;
+  const t = (key, vars) => {
+    const out = ytdmT(settings.lang, key, vars);
+    lastTranslated = { key, vars, text: out };
+    return out;
+  };
 
   const getVideoId = () => (location.pathname === '/watch'
     ? new URLSearchParams(location.search).get('v')
@@ -198,6 +204,9 @@
     toastEl.classList.toggle('ytdm-toast-in-player', inPlayer);
     const wasShown = toastEl.classList.contains('show');
     const nextText = String(msg || '');
+    activeToastI18n = (lastTranslated && lastTranslated.text === nextText)
+      ? { key: lastTranslated.key, vars: lastTranslated.vars }
+      : null;
     renderToastContent(toastEl, nextText, wasShown);
 
     if (!wasShown) {
@@ -212,6 +221,7 @@
     }
     if (ms > 0) {
       toastTimer = setTimeout(() => {
+        activeToastI18n = null;
         if (toastEl) {
           toastEl.classList.remove('show');
           toastEl.classList.add('ytdm-toast-hide');
@@ -223,6 +233,7 @@
   function hideToast() {
     clearTimeout(toastTimer);
     toastHoldUntil = 0;
+    activeToastI18n = null;
     if (toastEl) {
       toastEl.classList.remove('show');
       toastEl.classList.add('ytdm-toast-hide');
@@ -262,7 +273,7 @@
     if (st.thanksRemoveTimer) clearTimeout(st.thanksRemoveTimer);
     if (st.warpRemoveTimer) clearTimeout(st.warpRemoveTimer);
     if (st.trackRaf) cancelAnimationFrame(st.trackRaf);
-    if (toastEl) toastEl.classList.remove('is-space-flight');
+    if (toastEl) toastEl.classList.remove('is-space-flight', 'is-hyper-mid', 'is-hyper-max', 'is-warp-done-pop');
     if (st.above && st.above.isConnected) {
       st.above.classList.remove('ytdm-borrow-space');
     }
@@ -335,19 +346,29 @@
     burst.className = 'ytdm-warp-burst';
     const ring = document.createElement('span');
     ring.className = 'ytdm-warp-ring';
+    const ringOuter = document.createElement('span');
+    ringOuter.className = 'ytdm-warp-ring-outer';
+    const starH = document.createElement('span');
+    starH.className = 'ytdm-warp-star-h';
+    const starV = document.createElement('span');
+    starV.className = 'ytdm-warp-star-v';
     const streak = document.createElement('span');
     streak.className = 'ytdm-warp-streak';
-    burst.append(ring, streak);
+    burst.append(ring, ringOuter, starH, starV, streak);
 
-    // 10 hạt sao bung tỏa 360° khi thoát bước nhảy tốc độ ánh sáng!
-    for (let i = 0; i < 10; i++) {
-      const ang = (i / 10) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
-      const dist = 20 + Math.random() * 26;
-      const dot = document.createElement('span');
-      dot.className = 'ytdm-warp-flare-dot';
-      dot.style.setProperty('--bx', `${(Math.cos(ang) * dist).toFixed(1)}px`);
-      dot.style.setProperty('--by', `${(Math.sin(ang) * dist).toFixed(1)}px`);
-      burst.appendChild(dot);
+    // 16 hạt sao & mảnh ánh sáng bung tỏa 360° khi thoát bước nhảy Supernova Warp!
+    for (let i = 0; i < 16; i++) {
+      const ang = (i / 16) * Math.PI * 2 + (Math.random() - 0.5) * 0.28;
+      const isShard = i % 2 === 0;
+      const dist = isShard ? (30 + Math.random() * 34) : (18 + Math.random() * 28);
+      const el = document.createElement('span');
+      el.className = isShard ? 'ytdm-warp-flare-shard' : 'ytdm-warp-flare-dot';
+      el.style.setProperty('--bx', `${(Math.cos(ang) * dist).toFixed(1)}px`);
+      el.style.setProperty('--by', `${(Math.sin(ang) * dist).toFixed(1)}px`);
+      if (isShard) {
+        el.style.setProperty('--bang', `${((ang * 180) / Math.PI).toFixed(1)}deg`);
+      }
+      burst.appendChild(el);
     }
     barEl.appendChild(burst);
   }
@@ -589,10 +610,35 @@
       return;
     }
     if (!borrowState || borrowState.returning) return;
-    const pct = Math.max(3, Math.min(100, Math.round((Number(ratio) || 0) * 1000) / 10));
+    const r = Math.max(0.03, Math.min(1, Number(ratio) || 0));
+    const pct = Math.max(3, Math.min(100, Math.round(r * 1000) / 10));
     borrowState.fillEl.style.setProperty('--ytdm-borrow-pct', `${pct}%`);
     if (!borrowState.barEl.classList.contains('is-progressing') && !borrowState.askTimer) {
       borrowState.barEl.classList.add('is-progressing');
+    }
+    // Ở giai đoạn tải bình luận phụ: càng gần 100% càng chuyển dần sang trắng-xanh plasma + rung lắc mạnh tăng tốc Hyperdrive!
+    if (borrowState.barEl.classList.contains('is-phase-extra')) {
+      const od = Math.pow(Math.max(0, Math.min(1, (r - 0.18) / 0.82)), 1.3);
+      const shakePx = (0.45 + od * 2.25).toFixed(2);
+      const shakeRot = (0.2 + od * 0.95).toFixed(2);
+      const shimDur = (1.15 - od * 0.62).toFixed(2);
+      borrowState.barEl.style.setProperty('--ytdm-od', od.toFixed(3));
+      borrowState.barEl.style.setProperty('--ytdm-shake', `${shakePx}px`);
+      borrowState.barEl.style.setProperty('--ytdm-srot', `${shakeRot}deg`);
+      borrowState.barEl.style.setProperty('--ytdm-shim-dur', `${shimDur}s`);
+
+      const isMid = r >= 0.46 && r < 0.76;
+      const isMax = r >= 0.76;
+      borrowState.barEl.classList.toggle('is-hyper-mid', isMid);
+      borrowState.barEl.classList.toggle('is-hyper-max', isMax);
+      if (toastEl && toastEl.isConnected) {
+        toastEl.style.setProperty('--ytdm-shake', `${(0.35 + od * 1.45).toFixed(2)}px`);
+        toastEl.classList.toggle('is-hyper-mid', isMid);
+        toastEl.classList.toggle('is-hyper-max', isMax);
+      }
+      if (borrowState.warpEl && borrowState.warpEl.isConnected) {
+        borrowState.warpEl.classList.toggle('is-hyper-max', isMax);
+      }
     }
   }
 
@@ -612,11 +658,20 @@
     st.returning = true;
     if (st.askTimer) { clearTimeout(st.askTimer); st.askTimer = 0; }
 
-    // Đẩy sáng đầy 100% + hiệu ứng "Thoát bước nhảy Warp" (loé sáng thanh + vòng xung kích + tia sao bung nở + hạ phanh gió sao)
+    // Đẩy sáng đầy 100% + hiệu ứng "Supernova Warp Exit" (loé trắng-xanh + sao 4 cánh + vòng xung kích kép + 16 tia sao!)
     const wasExtra = st.barEl.classList.contains('is-phase-extra');
+    st.barEl.classList.remove('is-hyper-mid', 'is-hyper-max');
     st.barEl.classList.add('is-progressing');
+    st.barEl.style.setProperty('--ytdm-od', '1');
     st.fillEl.style.setProperty('--ytdm-borrow-pct', '100%');
-    if (toastEl) toastEl.classList.remove('is-space-flight');
+    if (toastEl) {
+      toastEl.classList.remove('is-space-flight', 'is-hyper-mid', 'is-hyper-max');
+      if (wasExtra) {
+        toastEl.classList.remove('is-warp-done-pop');
+        void toastEl.offsetWidth;
+        toastEl.classList.add('is-warp-done-pop');
+      }
+    }
     if (wasExtra) {
       st.barEl.classList.add('is-warp-finish');
       spawnWarpFinishBurst(st.barEl);
@@ -1278,6 +1333,25 @@
     }
 
     const isVirtual = !!settings.virtualComment;
+    const inpEl = wrap.querySelector('.ytdm-input');
+    if (inpEl) inpEl.setAttribute('aria-label', t('inputAria'));
+    const tsEl = wrap.querySelector('.ytdm-ts-btn');
+    if (tsEl) {
+      const tsLbl = t('tsBtnTitle');
+      tsEl.title = tsLbl;
+      tsEl.setAttribute('aria-label', tsLbl);
+    }
+    const sendEl = wrap.querySelector('.ytdm-send');
+    if (sendEl) {
+      sendEl.title = t('sendTitle');
+      sendEl.setAttribute('aria-label', t('sendAria'));
+    }
+    const cancelEl = wrap.querySelector('.ytdm-reply-cancel');
+    if (cancelEl) {
+      const cLbl = t('replyCancel');
+      cancelEl.title = cLbl;
+      cancelEl.setAttribute('aria-label', cLbl);
+    }
     const prevVis = wrap._ytdmVisible;
     wrap._ytdmVisible = visible;
 
@@ -1935,6 +2009,15 @@
     if (p && currentVid) {
       ensureToggle(p);
       ensureComposer(p);
+    }
+    if (settings.lang !== prev.lang) {
+      if (p) syncHeatmapSettingsMenuItem(p);
+      if (borrowState && borrowState.noteEl && borrowState.noteEl.isConnected) {
+        borrowState.noteEl.textContent = t(borrowState.isThanks ? 'borrowThanks' : 'borrowAsk');
+      }
+      if (toastEl && toastEl.classList.contains('show') && activeToastI18n) {
+        renderToastContent(toastEl, t(activeToastI18n.key, activeToastI18n.vars), false);
+      }
     }
 
     if (!currentVid) return;

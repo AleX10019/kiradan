@@ -6,11 +6,17 @@ Chrome / Brave / Edge extension (Manifest V3) that turns YouTube comments into *
 
 ---
 
-## What's New in v2.2 / Có gì mới ở v2.2
+## What's New in v2.3 / Có gì mới ở v2.3
+
+- **Hyperdrive Overdrive & Supernova Warp Exit:** As the background extra-comment scan accelerates toward `100%`, the progress bar escalates with high-speed turbulence vibration and shifts smoothly into glowing white-cyan plasma, finishing with a 4-point anamorphic star flare, dual concentric shockwave rings, and 16 radial starburst particles.
+- **Instant Live Language Switching:** Switching language in the popup now immediately re-translates all active on-screen UI (live loading status, Settings heatmap toggle, composer controls & tooltips) without waiting for the next batch or reloading.
+- **Status Alignment Fix:** Expanded right-aligned status text bounds so long completion summaries never clip past the right edge of the video column.
+
+### Previous Highlights (v2.2)
 
 - **Standalone Comment Highlight Heatmap:** Live-morphing density spline curve above YouTube's timeline (works with or without **KiraGlass**) with a glowing playhead dot, Top 1–2–3 peak flare + chime SFX, and an **"Always show heatmap / Luôn hiển thị sóng nhiệt"** toggle directly inside YouTube's Settings (`⚙️`). When unpinned, it auto-peeks **5s before** any Top 1–2–3 peak and hides **3s after**.
 - **Up to 5,000 Extra Background Comments + Live Filters:** Automatically continues from YouTube's *Top comments* into *Newest first* to bypass YouTube's ~1,200-comment cap on huge videos, with 3 live filter chips in the popup (**Text / Timestamps / GIF**) that re-filter instantly in RAM without restarting or aborting background scans.
-- **Easter Egg — Borrowed Like/Dislike Progress Bar + Cosmic Hyperdrive:** Borrows YouTube's Like/Dislike pill (toggleable in popup) into a live loading bar with a playful Roboto note (`"mượn xíu nha :)))"` → `"cảm ơn nha"`), upgrading during Phase 2 into a glowing comet bar with reverse speed sparks, cosmic starlight wind, zero-gravity float, and a warp-exit shockwave burst on completion.
+- **Easter Egg — Borrowed Like/Dislike Progress Bar + Cosmic Hyperdrive:** Borrows YouTube's Like/Dislike pill (toggleable in popup) into a live loading bar, upgrading during Phase 2 into a glowing comet bar with reverse speed sparks, cosmic starlight wind, zero-gravity float, and a Supernova warp-exit burst on completion.
 - **Upgraded Flying Comment Physics & FX:**
   - Smooth inertial deceleration on **Pause** and acceleration on **Play** (zero snap, `0%` CPU when paused).
   - Randomized `0.01s` staggered non-linear seek waves.
@@ -28,7 +34,7 @@ Chrome / Brave / Edge extension (Manifest V3) that turns YouTube comments into *
 - **iOS-Style Comment Right-Click Menu:** Copy text, per-URL Copy link buttons, Like, Creator Heart, **Translate › (5 languages)**, Official YouTube Report, and Reply.
 - **3D Depth of Field (DoF):** Toggleable 3D depth blur (`0.5–6.0 px`) with live popup preview.
 - **Ghost Comment (Virtual Mode) & Self-Reply:** Toggle **`👻`** on the video bar to launch monochrome Ghost Comments with drifting ghostly wisps and reply virtually to yourself without posting to YouTube.
-- **Deep Synergy with [KiraGlass v2.4](https://github.com/AleX10019/kiraglass):** Automatically synchronizes all 3 glass styles (*Liquid Glass*, *Standard Blur*, *Clear*), spring physics, rubber-band drag/overscroll, Tilt 3D, and luminous launch shockwaves — while falling back cleanly to YouTube's native look when KiraGlass is off.
+- **Deep Synergy with [KiraGlass v2.5](https://github.com/AleX10019/kiraglass):** Automatically synchronizes all 3 glass styles (*Liquid Glass*, *Standard Blur*, *Clear*), spring physics, rubber-band drag/overscroll, Tilt 3D, and luminous launch shockwaves — while falling back cleanly to YouTube's native look when KiraGlass is off.
 - **Smart Pacing, Profiles & 5 Languages:** Density (`1–100/min`), background highlight scanning (`+2000` extra comments), JSON Profiles Import/Export, 5 languages (**English, Tiếng Việt, 日本語, 简体中文, 한국어**), and 1-click Windows `Update.bat` with SHA-256 verification.
 
 ---

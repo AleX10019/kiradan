@@ -1702,12 +1702,25 @@
         }, { once: true });
       }
 
+      // Tính mẫu số mục tiêu thực tế cho pha mật độ chính (không hiển thị 85/400 nếu video chỉ có 85 bình luận!)
+      const getEffectiveMainTotal = (curCount) => {
+        const tot = store.totalCommentCount || 0;
+        if (tot > 0 && tot < N) {
+          let knownReplies = 0;
+          for (let i = 0; i < store.items.length; i++) knownReplies += (store.items[i].replyCount || 0);
+          const estThreads = Math.max(curCount, tot - knownReplies);
+          return Math.max(1, Math.min(N, estThreads));
+        }
+        return Math.max(1, N);
+      };
+
       // Tải thêm từng trang và đẩy ngay vào lịch để vừa tải vừa chạy luôn
       if (!activeBuilder.full && !store.exhausted) {
         startBorrowedLikeBar('primary');
+        const initMainTotal = getEffectiveMainTotal(activeBuilder.items.length);
         if (settings.enabled) {
           toast(activeBuilder.items.length
-            ? t('toastLoadingProgress', { cur: Math.min(activeBuilder.items.length, N), total: N })
+            ? t('toastLoadingProgress', { cur: Math.min(activeBuilder.items.length, initMainTotal), total: initMainTotal })
             : t('toastLoading'), 0);
         }
         await store.fetchUntil(want, signal, () => {
@@ -1718,10 +1731,11 @@
             r.setSchedule(activeBuilder.schedule(), true);
             scheduledVid = vid;
           }
-          const curMain = Math.min(activeBuilder.items.length, N);
-          updateBorrowedLikeBar(curMain / Math.max(1, N));
+          const effMainTotal = getEffectiveMainTotal(activeBuilder.items.length);
+          const curMain = Math.min(activeBuilder.items.length, effMainTotal);
+          updateBorrowedLikeBar(curMain / Math.max(1, effMainTotal));
           if (settings.enabled) {
-            toast(t('toastLoadingProgress', { cur: curMain, total: N }), 0);
+            toast(t('toastLoadingProgress', { cur: curMain, total: effMainTotal }), 0);
           }
           if (activeBuilder.full) return false;
           return true;
@@ -1769,7 +1783,21 @@
       // Giai đoạn 2: Tải thêm phụ âm thầm tối đa `extraFetchLimit` (tối đa 5000) bình luận
       // Không bị hủy ngang khi người dùng tích/bỏ tích lọc hay bật/tắt tính năng trong popup!
       if (willRunExtra) {
-        const planExtra = Math.max(1, extraCap);
+        // Tính mẫu số mục tiêu thực tế cho pha bình luận phụ:
+        // Nếu video có ít bình luận hơn giới hạn đặt (vd 1.8k < 5000), tự trừ số phản hồi đã biết (replyCount)
+        // để mẫu số hội tụ chính xác theo số bình luận gốc thực tế của video và thanh tiến trình chạy chuẩn 0% -> 100%!
+        const getEffectiveExtraTotal = (scannedNow) => {
+          const cap = Math.max(1, extraCap);
+          const tot = store.totalCommentCount || 0;
+          if (tot > 0) {
+            let knownReplies = 0;
+            for (let i = 0; i < store.items.length; i++) knownReplies += (store.items[i].replyCount || 0);
+            const estExtra = Math.max(scannedNow, tot - baseCount - knownReplies);
+            if (estExtra < cap) return Math.max(1, estExtra);
+          }
+          return cap;
+        };
+        const initExtraTotal = getEffectiveExtraTotal(0);
         let totalAddedExtra = 0;
         let phase2Active = true;
         startBorrowedLikeBar('extra');
@@ -1777,16 +1805,17 @@
           state: 'loading',
           videoId: vid,
           cur: 0,
-          total: planExtra,
+          total: initExtraTotal,
           added: 0,
         }, true);
         // Sau khi toast "Đã tải X bình luận..." hết hạn (~2.25s), tự chuyển sang hiện trạng thái đang tải phụ
         const startToastTimer = setTimeout(() => {
           if (!phase2Active || signal.aborted || vid !== currentVid || !settings.enabled) return;
           const scannedNow = Math.max(0, store.items.length - baseCount);
+          const effExtra = getEffectiveExtraTotal(scannedNow);
           toast(t('toastExtraLoading', {
-            cur: Math.min(scannedNow, planExtra),
-            total: planExtra,
+            cur: Math.min(scannedNow, effExtra),
+            total: effExtra,
             added: totalAddedExtra,
           }), 0, true);
         }, 2250);
@@ -1810,13 +1839,14 @@
               }
             }
             const scannedNow = Math.max(0, store.items.length - baseCount);
-            const shownCur = Math.min(scannedNow, planExtra);
-            updateBorrowedLikeBar(shownCur / Math.max(1, planExtra));
+            const effExtra = getEffectiveExtraTotal(scannedNow);
+            const shownCur = Math.min(scannedNow, effExtra);
+            updateBorrowedLikeBar(shownCur / Math.max(1, effExtra));
             publishExtraStatus({
               state: 'loading',
               videoId: vid,
               cur: shownCur,
-              total: planExtra,
+              total: effExtra,
               added: totalAddedExtra,
             });
             // Giãn nhịp cập nhật chữ toast (~450ms) để không đánh thức WebGL toast liên tục mỗi gói mạng
@@ -1824,7 +1854,7 @@
               lastToastUpdateMs = nowMs;
               toast(t('toastExtraLoading', {
                 cur: shownCur,
-                total: planExtra,
+                total: effExtra,
                 added: totalAddedExtra,
               }), 0, true);
             }
@@ -1841,12 +1871,13 @@
           clearTimeout(startToastTimer);
           finishBorrowedLikeBar(false);
           const totalScanned = Math.max(0, store.items.length - baseCount);
+          const finalExtraTotal = store.exhausted ? Math.max(1, totalScanned) : Math.max(1, extraCap);
           if (!signal.aborted && vid === currentVid) {
             publishExtraStatus({
               state: 'done',
               videoId: vid,
               cur: totalScanned,
-              total: planExtra,
+              total: finalExtraTotal,
               added: totalAddedExtra,
             }, true);
             const showFinishToast = () => {

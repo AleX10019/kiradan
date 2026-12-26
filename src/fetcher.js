@@ -413,6 +413,68 @@ function ytdmFromRenderer(r, videoId) {
   };
 }
 
+/* Phân tích chuỗi số lượng bình luận của YouTube ("1,842 bình luận", "1.8K", "35 N", "1.8万", "1.8천") sang số nguyên. */
+function ytdmParseCompactCount(raw) {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return Math.round(raw);
+  if (typeof raw !== 'string') return 0;
+  const s = raw.replace(/\u00A0/g, ' ').trim();
+  if (!s) return 0;
+  // Khớp số kèm hậu tố rút gọn đa ngôn ngữ (K/M/B, N/Tr tiếng Việt, 千/万/萬/亿/億, 천/만/억)
+  const m = s.match(/(\d+(?:[.,\s]\d+)*)\s*(k|m|b|tr|n|nghìn|triệu|tỷ|천|만|억|千|万|萬|亿|億)?/i);
+  if (!m) return 0;
+  let numStr = m[1].replace(/\s+/g, '');
+  const unit = (m[2] || '').toLowerCase();
+  let mul = 1;
+  if (unit === 'k' || unit === 'n' || unit === 'nghìn' || unit === '천' || unit === '千') mul = 1e3;
+  else if (unit === '万' || unit === '萬' || unit === '만') mul = 1e4;
+  else if (unit === 'm' || unit === 'tr' || unit === 'triệu') mul = 1e6;
+  else if (unit === '亿' || unit === '億' || unit === '억') mul = 1e8;
+  else if (unit === 'b' || unit === 'tỷ') mul = 1e9;
+
+  if (mul > 1) {
+    numStr = numStr.replace(',', '.');
+    const val = Number.parseFloat(numStr);
+    return Number.isFinite(val) && val > 0 ? Math.round(val * mul) : 0;
+  }
+  // Không có hậu tố: bỏ dấu phân cách hàng nghìn (dấu phẩy hoặc dấu chấm theo nhóm 3 chữ số)
+  const digits = numStr.replace(/[.,]/g, '');
+  const val = Number.parseInt(digits, 10);
+  return Number.isFinite(val) && val > 0 ? val : 0;
+}
+
+function ytdmTextOf(node) {
+  if (!node) return '';
+  if (typeof node === 'string') return node;
+  if (typeof node.simpleText === 'string') return node.simpleText;
+  if (Array.isArray(node.runs)) return node.runs.map((r) => (r && r.text) || '').join('');
+  return '';
+}
+
+/* Trích xuất tổng số bình luận thực tế của video từ phản hồi InnerTube (ưu tiên số chính xác trong commentsHeaderRenderer). */
+function ytdmExtractTotalCommentCount(data) {
+  const hdr = ytdmFindKey(data, 'commentsHeaderRenderer');
+  if (hdr) {
+    const exactTxt = ytdmTextOf(hdr.countText) || ytdmTextOf(hdr.commentsCount);
+    const n = ytdmParseCompactCount(exactTxt);
+    if (n > 0) return { count: n, exact: true };
+  }
+  const entry = ytdmFindKey(data, 'commentsEntryPointHeaderRenderer');
+  if (entry) {
+    const n = ytdmParseCompactCount(ytdmTextOf(entry.commentCount));
+    if (n > 0) return { count: n, exact: false };
+  }
+  const panel = ytdmFindNode(data, (n) => n.engagementPanelSectionListRenderer
+    && n.engagementPanelSectionListRenderer.panelIdentifier === 'engagement-panel-comments-section');
+  if (panel) {
+    const titleHdr = ytdmFindKey(panel, 'engagementPanelTitleHeaderRenderer');
+    if (titleHdr) {
+      const n = ytdmParseCompactCount(ytdmTextOf(titleHdr.contextualInfo));
+      if (n > 0) return { count: n, exact: false };
+    }
+  }
+  return { count: 0, exact: false };
+}
+
 function ytdmFindCommentsToken(data) {
   const sec = ytdmFindNode(data, (n) => n.itemSectionRenderer
     && (n.itemSectionRenderer.sectionIdentifier === 'comment-item-section'
@@ -663,6 +725,11 @@ class YtdmCommentStore {
         if (meta.createParams) this.createParams = meta.createParams;
         if (meta.avatar) this.userAvatar = meta.avatar;
         if (meta.author) this.userAuthor = meta.author;
+        const tot = ytdmExtractTotalCommentCount(first);
+        if (tot.count > 0 && (!this.totalCountExact || tot.exact)) {
+          this.totalCommentCount = tot.count;
+          this.totalCountExact = tot.exact;
+        }
         this.token = ytdmFindCommentsToken(first);
         this.started = true;
         if (!this.token) {
@@ -679,6 +746,13 @@ class YtdmCommentStore {
     if (meta.createParams && !this.createParams) this.createParams = meta.createParams;
     if (meta.avatar && !this.userAvatar) this.userAvatar = meta.avatar;
     if (meta.author && !this.userAuthor) this.userAuthor = meta.author;
+    if (!this.totalCountExact) {
+      const tot = ytdmExtractTotalCommentCount(data);
+      if (tot.count > 0 && (!this.totalCommentCount || tot.exact)) {
+        this.totalCommentCount = tot.count;
+        this.totalCountExact = tot.exact;
+      }
+    }
     if (newestToken && !this.newestToken && !this._usedNewest) {
       this.newestToken = newestToken;
     }

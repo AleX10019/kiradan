@@ -9,7 +9,8 @@ Chrome / Brave / Edge extension (Manifest V3) that turns YouTube comments into *
 ## What's New in v2.3 / Có gì mới ở v2.3
 
 - **Hyperdrive Overdrive & Supernova Warp Exit:** As the background extra-comment scan accelerates toward `100%`, the progress bar escalates with high-speed turbulence vibration and shifts smoothly into glowing white-cyan plasma, finishing with a 4-point anamorphic star flare, dual concentric shockwave rings, and 16 radial starburst particles.
-- **Instant Live Language Switching:** Switching language in the popup now immediately re-translates all active on-screen UI (live loading status, Settings heatmap toggle, composer controls & tooltips) without waiting for the next batch or reloading.
+- **Accurate Adaptive Progress Counting:** Reads the video's real total comment count (subtracting known reply counts) so videos with fewer comments than the configured density or extra-scan limit count accurately up to the actual total and synchronize the borrowed progress bar smoothly from `0%` to `100%`.
+- **Instant Live Language Switching:** Switching language in the popup now immediately re-translates all active on-screen UI (live loading status, Settings heatmap toggle, composer controls & tooltips) and stays 2-way synced with **KiraGlass**.
 - **Status Alignment Fix:** Expanded right-aligned status text bounds so long completion summaries never clip past the right edge of the video column.
 
 ### Previous Highlights (v2.2)

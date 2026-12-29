@@ -1720,6 +1720,9 @@ html.yt-lg-native-blur .html5-video-player.yt-lg-active .ytdm-reply-btn {
   top: auto;
   bottom: 72px;
   right: 20px;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
   text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85), 0 0 14px rgba(0, 0, 0, 0.55);
 }
 .ytdm-toast.show {
@@ -2351,6 +2354,16 @@ html.yt-lg-native-blur .html5-video-player.yt-lg-active .ytdm-reply-btn {
   filter: blur(4px);
 }
 
+/* Mục con "Đặt sóng nhiệt trong thanh điều khiển" tự bật nẩy trong hộp Cài đặt YouTube */
+.ytdm-heatmap-dock-menuitem.ytdm-hm-sub-pop {
+  animation: ytdm-hm-sub-bounce 0.34s cubic-bezier(0.22, 1.38, 0.36, 1) both;
+  transform-origin: top center;
+}
+@keyframes ytdm-hm-sub-bounce {
+  0%   { opacity: 0; transform: translateY(-8px) scale(0.92); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
 /* ===== Highlight Heatmap trên thanh tua YouTube (hoạt động độc lập cả khi không cài KiraGlass) ===== */
 .ytdm-heatmap-wrap {
   position: absolute;
@@ -2364,14 +2377,29 @@ html.yt-lg-native-blur .html5-video-player.yt-lg-active .ytdm-reply-btn {
   transform-origin: bottom center;
   transform: scaleY(0.18) translateY(4px);
   transition:
+    left 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.38s cubic-bezier(0.22, 1, 0.36, 1),
     bottom 0.36s cubic-bezier(0.22, 1, 0.36, 1),
     opacity 0.3s cubic-bezier(0.22, 1, 0.36, 1),
     transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
 }
+/* Khi bật "Đặt sóng nhiệt trong thanh điều khiển" & thanh điều khiển đang hiển thị (hoặc được ghim):
+ * sóng nhiệt gọn vào đúng khoảng trống giữa cụm nút trái và phải của thanh điều khiển! */
+.html5-video-player:not(.ytp-autohide) .ytdm-heatmap-wrap.is-pinned.is-docked,
+.html5-video-player.yt-lg-pinned .ytdm-heatmap-wrap.is-pinned.is-docked,
+.html5-video-player.ytdm-typing .ytdm-heatmap-wrap.is-pinned.is-docked {
+  left: var(--ytdm-hm-dock-left, var(--ytdm-hm-left, 12px));
+  width: var(--ytdm-hm-dock-width, var(--ytdm-hm-width, calc(100% - 24px)));
+  bottom: var(--ytdm-hm-dock-bottom, 12px);
+  z-index: 61;
+}
 /* Khi thanh điều khiển YouTube tự ẩn (.ytp-autohide, không có KiraGlass ghim thanh):
- * sóng nhiệt trượt mượt sát xuống mép dưới video và vẫn hiển thị trọn vẹn! */
-.html5-video-player.ytp-autohide:not(.yt-lg-pinned) .ytdm-heatmap-wrap {
+ * sóng nhiệt tự bung rộng lại hết chiều ngang sát mép dưới video (ảnh 3)! */
+.html5-video-player.ytp-autohide:not(.yt-lg-pinned):not(.ytdm-typing) .ytdm-heatmap-wrap {
+  left: var(--ytdm-hm-left, 12px);
+  width: var(--ytdm-hm-width, calc(100% - 24px));
   bottom: 4px;
+  z-index: 38;
 }
 /* Khi bật "Luôn hiển thị sóng nhiệt" (is-pinned): luôn hiện dù thanh điều khiển ẩn hay hiện */
 .ytdm-heatmap-wrap.is-ready.is-pinned {
@@ -2404,6 +2432,22 @@ html.yt-lg-native-blur .html5-video-player.yt-lg-active .ytdm-reply-btn {
   overflow: visible;
   filter: drop-shadow(0 0 4px rgba(130, 210, 255, 0.42));
 }
+/* Đường phát sáng trắng loang nhớt trượt dọc sóng nhiệt bám theo điểm đang hover trên thanh timeline */
+.ytdm-heatmap-hover-glow {
+  filter:
+    drop-shadow(0 0 3px #ffffff)
+    drop-shadow(0 0 8px rgba(185, 238, 255, 0.98))
+    drop-shadow(0 0 14px rgba(125, 222, 255, 0.72));
+}
+/* Độ glow cao căng khi chạy animation trượt sáng mở đầu dọc theo chính đường cong sóng nhiệt */
+.ytdm-heatmap-hover-glow.is-sweep-glow {
+  stroke-width: 3.6;
+  filter:
+    drop-shadow(0 0 4px #ffffff)
+    drop-shadow(0 0 10px rgba(255, 255, 255, 0.98))
+    drop-shadow(0 0 18px rgba(165, 234, 255, 1))
+    drop-shadow(0 0 30px rgba(95, 206, 255, 0.88));
+}
 /* Tắt filter drop-shadow & box-shadow khi sóng nhiệt đang ẩn để GPU không phải dựng offscreen layer vô ích */
 .ytdm-heatmap-wrap:not(.is-pinned):not(.is-hovering):not(.is-peak-peek) .ytdm-heatmap-svg {
   filter: none !important;
@@ -2411,40 +2455,57 @@ html.yt-lg-native-blur .html5-video-player.yt-lg-active .ytdm-reply-btn {
 .ytdm-heatmap-wrap:not(.is-pinned):not(.is-hovering):not(.is-peak-peek) .ytdm-heatmap-dot {
   box-shadow: none !important;
 }
-.ytdm-heatmap-wrap.is-sweeping .ytdm-heatmap-svg {
+.ytdm-heatmap-wrap.is-sweeping .ytdm-heatmap-base-group {
   animation: ytdm-heatmap-sweep 1s cubic-bezier(0.38, 0, 0.08, 1) both;
 }
 @keyframes ytdm-heatmap-sweep {
   0% {
-    clip-path: inset(0 100% 0 0);
+    clip-path: inset(-12px 100% -12px 0);
   }
   100% {
-    clip-path: inset(0 0% 0 0);
+    clip-path: inset(-12px 0% -12px 0);
   }
 }
-/* Tia phát sáng glow trượt theo đầu sóng heatmap khi vừa vẽ từ trái sang phải (1s theo Speed Graph AE) */
+/* Điểm đầu shine to rực rỡ (hình tròn thuần + tia sao 4 cánh, không bao giờ có cạnh hộp chữ nhật)
+ * chạy bám đúng theo đầu đường cong glow lúc mở đầu sóng nhiệt! */
 .ytdm-heatmap-spark {
   position: absolute;
-  left: 0;
-  bottom: -5px;
-  width: 64px;
-  height: 36px;
-  margin-left: -48px;
+  left: 0%;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%) scale(1);
   pointer-events: none;
+  z-index: 5;
   display: none;
-  opacity: 0;
-  background:
-    radial-gradient(circle at 78% 72%, rgba(255, 255, 255, 1) 0%, rgba(190, 238, 255, 0.92) 22%, rgba(110, 205, 255, 0.42) 48%, transparent 74%),
-    linear-gradient(90deg, transparent 0%, rgba(150, 224, 255, 0.55) 68%, rgba(255, 255, 255, 0.95) 82%, transparent 100%);
-  filter: blur(2.5px);
-  mix-blend-mode: plus-lighter;
+  background: #ffffff;
+  box-shadow:
+    0 0 6px 2px #ffffff,
+    0 0 16px 6px rgba(255, 255, 255, 0.96),
+    0 0 32px 12px rgba(155, 232, 255, 0.92),
+    0 0 56px 18px rgba(85, 200, 255, 0.65);
+  mix-blend-mode: screen;
 }
-.ytdm-heatmap-wrap.is-sweeping .ytdm-heatmap-spark {
-  display: block;
-  will-change: left, opacity, transform;
-  animation:
-    ytdm-heatmap-spark-move 1s cubic-bezier(0.38, 0, 0.08, 1) both,
-    ytdm-heatmap-spark-fade 1s ease-out both;
+.ytdm-heatmap-spark::before,
+.ytdm-heatmap-spark::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border-radius: 999px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.ytdm-heatmap-spark::before {
+  width: 54px;
+  height: 2.5px;
+  background: linear-gradient(90deg, transparent 0%, rgba(165, 234, 255, 0.85) 28%, #ffffff 50%, rgba(165, 234, 255, 0.85) 72%, transparent 100%);
+}
+.ytdm-heatmap-spark::after {
+  width: 2.5px;
+  height: 30px;
+  background: linear-gradient(180deg, transparent 0%, rgba(165, 234, 255, 0.8) 28%, #ffffff 50%, rgba(165, 234, 255, 0.8) 72%, transparent 100%);
 }
 @keyframes ytdm-heatmap-spark-move {
   0%   { left: 0%;   transform: scale(0.7); }
@@ -2544,35 +2605,67 @@ html.yt-lg-native-blur .html5-video-player.yt-lg-active .ytdm-reply-btn {
 }
 .ytdm-heatmap-tip {
   position: absolute;
-  bottom: 42px;
-  left: 50%;
-  transform: translate3d(-50%, 5px, 0) scale(0.94);
-  max-width: min(320px, 68vw);
-  padding: 5px 11px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(16, 18, 24, 0.86);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
-  color: #fff;
-  font: 500 12px/1.3 "Roboto", "Segoe UI", "Noto Sans", Arial, sans-serif;
+  top: 5px;
+  right: 2px;
+  z-index: 61;
+  max-width: min(52%, 440px);
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: rgba(242, 245, 250, 0.92);
+  font: 500 13px/1.35 "Segoe UI", "Roboto", "Noto Sans", "Noto Sans JP", Arial, sans-serif;
+  letter-spacing: 0.015em;
+  text-align: right;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.22s ease, transform 0.26s cubic-bezier(0.12, 1, 0.22, 1);
+  filter: blur(4px);
+  transform: translate3d(14px, 0, 0);
+  transition:
+    opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.26s ease,
+    right 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ytdm-heatmap-tip.ytdm-heatmap-tip-in-player {
+  top: auto;
+  bottom: 72px;
+  right: 20px;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85), 0 0 14px rgba(0, 0, 0, 0.55);
 }
 .ytdm-heatmap-tip.show {
   opacity: 1;
-  transform: translate3d(-50%, 0, 0) scale(1);
+  filter: blur(0px);
+  transform: translate3d(0, 0, 0);
+}
+/* Hiệu ứng lơ lửng không trọng lực & rung lắc Hyperdrive đồng bộ hoàn toàn với chữ trạng thái bên cạnh */
+.ytdm-heatmap-tip.show.is-space-flight {
+  animation: ytdm-space-float-text 2.6s ease-in-out -0.18s infinite;
+}
+.ytdm-heatmap-tip.show.is-space-flight.is-hyper-mid {
+  animation: ytdm-hyper-shake-text 0.22s linear -0.05s infinite;
+}
+.ytdm-heatmap-tip.show.is-space-flight.is-hyper-max {
+  animation: ytdm-hyper-shake-text 0.11s linear -0.03s infinite;
+  text-shadow: 0 0 10px rgba(155, 232, 255, 0.72), 0 1px 4px rgba(0, 0, 0, 0.75);
+}
+.ytdm-heatmap-tip.show.is-tip-swap {
+  animation: ytdm-hm-tip-swap 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes ytdm-hm-tip-swap {
+  0%   { opacity: 0.55; transform: translate3d(8px, 0, 0); filter: blur(1.5px); }
+  100% { opacity: 1;    transform: translate3d(0, 0, 0);   filter: blur(0px); }
 }
 .ytdm-heatmap-tip-meta {
-  color: #7cc6ff;
-  font-weight: 700;
+  color: #82d4ff;
+  font-weight: 600;
   margin-right: 6px;
 }
 .ytdm-heatmap-tip-quote {
-  color: rgba(255, 255, 255, 0.92);
+  color: rgba(242, 246, 252, 0.9);
 }

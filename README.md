@@ -6,7 +6,14 @@ Chrome / Brave / Edge extension (Manifest V3) that turns YouTube comments into *
 
 ---
 
-## What's New in v2.4 / Có gì mới ở v2.4
+## What's New in v2.5 / Có gì mới ở v2.5
+
+- **Control-Bar Docked Comment Heatmap:** Turning on **Always show heatmap / Luôn hiển thị sóng nhiệt** inside YouTube's **Settings (`⚙️`)** bounces open a nested sub-toggle to dock the comment heatmap horizontally inside the control-bar gap — automatically fitting custom button layouts and expanding across the full video width whenever unpinned controls hide.
+- **4 Customizable Peak & Curve Colors:** Highlights **Top 1** timestamp peaks in gold, **Top 2** in purple, and **Top 3** in white out of the box, with 4 live color pickers in the popup (Top 1, Top 2, Top 3, and Base Curve) saved in Profiles and localized across all 5 languages.
+- **Viscous Glow Trail & Star-Shine Opening Sweep:** Hovering YouTube's timeline or seeking (keyboard, center buttons, or scrubber) glides a bright white glow line across the heatmap with a delayed viscous fade trail, paired with an unclipped glowing curve sweep led by a large star-shine orb.
+- **Below-Video Highlight Quotes & Clean Status Anchoring:** Shows peak highlight quotes cleanly below the video next to the status bar during Top 1–2–3 moments and timeline hover (syncing with Phase 2 overdrive vibration), while keeping status text strictly anchored below the video in normal mode without overlapping **KiraGlass** subtitles.
+
+### Previous Highlights (v2.4)
 
 - **Subscribe Button Comet Suction Easter Egg + Full Sound Pack:** When transitioning from Phase 1 into Phase 2 background scanning, the Subscribe button gets sucked along an accelerating curve into the progress bar's glowing comet dot (with full interaction lockout via `inert` until smoothly returned on completion), paired with 5 synthesized Web Audio sound effects (toggleable via **Easter Egg: Progress bar sound effects** in the popup).
 - **2-Frame Randomized Hyperdrive Sparkle Flashes (`>= 80%`):** Sharp 2-frame white-cyan impact sparkles pop across random positions around the progress bar during final overdrive acceleration.
@@ -42,7 +49,7 @@ Chrome / Brave / Edge extension (Manifest V3) that turns YouTube comments into *
 - **iOS-Style Comment Right-Click Menu:** Copy text, per-URL Copy link buttons, Like, Creator Heart, **Translate › (5 languages)**, Official YouTube Report, and Reply.
 - **3D Depth of Field (DoF):** Toggleable 3D depth blur (`0.5–6.0 px`) with live popup preview.
 - **Ghost Comment (Virtual Mode) & Self-Reply:** Toggle **`👻`** on the video bar to launch monochrome Ghost Comments with drifting ghostly wisps and reply virtually to yourself without posting to YouTube.
-- **Deep Synergy with [KiraGlass v2.5](https://github.com/AleX10019/kiraglass):** Automatically synchronizes all 3 glass styles (*Liquid Glass*, *Standard Blur*, *Clear*), spring physics, rubber-band drag/overscroll, Tilt 3D, and luminous launch shockwaves — while falling back cleanly to YouTube's native look when KiraGlass is off.
+- **Deep Synergy with [KiraGlass v2.6](https://github.com/AleX10019/kiraglass):** Automatically synchronizes all 3 glass styles (*Liquid Glass*, *Standard Blur*, *Clear*), spring physics, rubber-band drag/overscroll, Tilt 3D, and luminous launch shockwaves — while falling back cleanly to YouTube's native look when KiraGlass is off.
 - **Smart Pacing, Profiles & 5 Languages:** Density (`1–100/min`), background highlight scanning (`+2000` extra comments), JSON Profiles Import/Export, 5 languages (**English, Tiếng Việt, 日本語, 简体中文, 한국어**), and 1-click Windows `Update.bat` with SHA-256 verification.
 
 ---
@@ -51,7 +58,7 @@ Chrome / Brave / Edge extension (Manifest V3) that turns YouTube comments into *
 
 1. **Click / Drag / Throw / Bấm, kéo & ném:** Click any flying comment to inspect, Like, Heart, or Reply; hold & drag to move or flick to throw (its dropped position is remembered across seeks).
 2. **Translate & Links / Dịch & Mốc thời gian:** Right-click any comment → **`Translate › / Dịch ›`** (5 languages). Click blue timestamps to seek without closing the panel, or click blue links to open in a new tab.
-3. **Highlight Heatmap / Sóng nhiệt:** Toggle **Always show heatmap / Luôn hiển thị sóng nhiệt** in YouTube's **Settings (`⚙️`)**; hover the timeline to preview top quotes at each peak.
+3. **Highlight Heatmap / Sóng nhiệt:** Toggle **Always show heatmap / Luôn hiển thị sóng nhiệt** (and **Dock heatmap in control bar**) in YouTube's **Settings (`⚙️`)**; customize Top 1–2–3 & curve colors in the popup, and hover the timeline to preview quotes with a glowing trail.
 4. **Extra Scan & Easter Egg / Quét phụ & Easter Egg:** Open the **KiraDan** popup to adjust background scan (`0–5000`), filter **Text / Timestamps / GIF**, or toggle the **Borrowed Like Button** Easter Egg and **Ghost Mode (`👻`)**.
 
 ---

@@ -136,6 +136,29 @@
     <label><input type="checkbox" id="soundEffects" /> <span id="lbl-soundEffects"></span></label>
     <label><input type="checkbox" id="useTimestamps" /> <span id="lbl-useTimestamps"></span></label>
     <label><input type="checkbox" id="showHeatmap" /> <span id="lbl-showHeatmap"></span></label>
+    <div id="heatmapColorsWrap" style="margin: 2px 0 8px 22px;">
+      <div class="row" style="margin-bottom: 5px;">
+        <span id="lbl-heatmapPeakColors" style="font-size: 11.5px; opacity: 0.84;"></span>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 9px;">
+        <label style="display: inline-flex; align-items: center; gap: 5px; margin: 0; font-size: 11.5px; cursor: pointer;">
+          <input type="color" id="heatmapColorBase" style="width: 24px; height: 20px; padding: 0; border: 1px solid rgba(255,255,255,0.22); border-radius: 5px; background: transparent; cursor: pointer;" />
+          <span id="lbl-heatmapBaseLabel"></span>
+        </label>
+        <label style="display: inline-flex; align-items: center; gap: 5px; margin: 0; font-size: 11.5px; cursor: pointer;">
+          <input type="color" id="heatmapColorTop1" style="width: 24px; height: 20px; padding: 0; border: 1px solid rgba(255,255,255,0.22); border-radius: 5px; background: transparent; cursor: pointer;" />
+          <span>Top 1</span>
+        </label>
+        <label style="display: inline-flex; align-items: center; gap: 5px; margin: 0; font-size: 11.5px; cursor: pointer;">
+          <input type="color" id="heatmapColorTop2" style="width: 24px; height: 20px; padding: 0; border: 1px solid rgba(255,255,255,0.22); border-radius: 5px; background: transparent; cursor: pointer;" />
+          <span>Top 2</span>
+        </label>
+        <label style="display: inline-flex; align-items: center; gap: 5px; margin: 0; font-size: 11.5px; cursor: pointer;">
+          <input type="color" id="heatmapColorTop3" style="width: 24px; height: 20px; padding: 0; border: 1px solid rgba(255,255,255,0.22); border-radius: 5px; background: transparent; cursor: pointer;" />
+          <span>Top 3</span>
+        </label>
+      </div>
+    </div>
     <label><input type="checkbox" id="borrowLikeBar" /> <span id="lbl-borrowLikeBar"></span></label>
     <label><input type="checkbox" id="borrowLikeSfx" /> <span id="lbl-borrowLikeSfx"></span></label>
   </section>

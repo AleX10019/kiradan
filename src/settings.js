@@ -23,6 +23,11 @@ const YTDM_DEFAULTS = Object.freeze({
   useTimestamps: true, // bình luận có mốc "1:23" sẽ xuất hiện đúng lúc đó
   showHeatmap: true,   // bản đồ sóng nhiệt mật độ bình luận mốc thời gian ngay trên thanh tua YouTube
   pinHeatmap: false,   // luôn ghim hiển thị sóng nhiệt (kể cả khi ẩn thanh điều khiển)
+  heatmapInControls: false, // đặt sóng nhiệt vào khoảng trống ngang trong thanh điều khiển khi đang bật ghim sóng nhiệt
+  heatmapColorBase: '#78cfff', // màu nền đường sóng nhiệt
+  heatmapColorTop1: '#ffd23f', // màu đỉnh Top 1 nhiều mốc thời gian nhất (vàng)
+  heatmapColorTop2: '#b86bff', // màu đỉnh Top 2 (tím)
+  heatmapColorTop3: '#ffffff', // màu đỉnh Top 3 (trắng)
   borrowLikeBar: true, // Easter Egg: mượn nút Like/Dislike biến thành thanh tiến trình tải bình luận
   borrowLikeSfx: true, // Âm thanh hiệu ứng cho Easter Egg thanh tiến trình mượn nút
   extraFetchLimit: 700, // tải thêm phụ tối đa N bình luận sau khi đủ mật độ (ưu tiên mốc thời gian)
@@ -43,6 +48,13 @@ function ytdmClampNum(v, min, max, fallback) {
   const n = Number(v);
   if (!Number.isFinite(n)) return fallback;
   return Math.max(min, Math.min(max, n));
+}
+
+function ytdmSanitizeHexColor(v, fallback) {
+  if (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v.trim())) {
+    return v.trim().toLowerCase();
+  }
+  return fallback;
 }
 
 /* Chuẩn hoá & giới hạn toàn bộ thông số để hồ sơ / JSON nhập vào không bao giờ làm treo YouTube. */
@@ -75,6 +87,11 @@ function ytdmSanitizeSettings(raw) {
     useTimestamps: s.useTimestamps === undefined ? d.useTimestamps : Boolean(s.useTimestamps),
     showHeatmap: s.showHeatmap === undefined ? d.showHeatmap : Boolean(s.showHeatmap),
     pinHeatmap: s.pinHeatmap === undefined ? d.pinHeatmap : Boolean(s.pinHeatmap),
+    heatmapInControls: s.heatmapInControls === undefined ? d.heatmapInControls : Boolean(s.heatmapInControls),
+    heatmapColorBase: ytdmSanitizeHexColor(s.heatmapColorBase, d.heatmapColorBase),
+    heatmapColorTop1: ytdmSanitizeHexColor(s.heatmapColorTop1, d.heatmapColorTop1),
+    heatmapColorTop2: ytdmSanitizeHexColor(s.heatmapColorTop2, d.heatmapColorTop2),
+    heatmapColorTop3: ytdmSanitizeHexColor(s.heatmapColorTop3, d.heatmapColorTop3),
     borrowLikeBar: s.borrowLikeBar === undefined ? d.borrowLikeBar : Boolean(s.borrowLikeBar),
     borrowLikeSfx: s.borrowLikeSfx === undefined ? d.borrowLikeSfx : Boolean(s.borrowLikeSfx),
     extraFetchLimit: Math.round(ytdmClampNum(s.extraFetchLimit, 0, 5000, d.extraFetchLimit) / 100) * 100,

@@ -208,13 +208,24 @@ class YtdmRenderer {
     this.layer.classList.toggle('ytdm-dof', dofOn);
     const heatmapTurnedOn = Boolean(prev && prev.showHeatmap === false && s.showHeatmap !== false);
     const pinTurnedOn = Boolean(prev && !prev.pinHeatmap && s.pinHeatmap);
+    const dockTurnedOn = Boolean(prev && !prev.heatmapInControls && s.heatmapInControls);
+    const colorsChanged = Boolean(
+      prev && (
+        prev.heatmapColorBase !== s.heatmapColorBase ||
+        prev.heatmapColorTop1 !== s.heatmapColorTop1 ||
+        prev.heatmapColorTop2 !== s.heatmapColorTop2 ||
+        prev.heatmapColorTop3 !== s.heatmapColorTop3
+      )
+    );
     this._updateHeatmap(heatmapTurnedOn);
+    if (colorsChanged) this._updateHeatmapGradients();
     if (this._heatmapWrap) {
       const isPinOn = Boolean(s.pinHeatmap);
       this._heatmapWrap.classList.toggle('is-pinned', isPinOn);
+      this._syncHeatmapBounds();
       if (isPinOn) {
         this._heatmapWrap.classList.remove('is-peak-peek');
-        if ((pinTurnedOn || this._heatmapPendingSweep) && this._heatmapWrap.classList.contains('is-ready')) {
+        if ((pinTurnedOn || dockTurnedOn || this._heatmapPendingSweep) && this._heatmapWrap.classList.contains('is-ready')) {
           this._playHeatmapSweep();
         }
       } else {
@@ -222,7 +233,7 @@ class YtdmRenderer {
           clearTimeout(this._heatmapSweepTimer);
           this._heatmapSweepTimer = 0;
         }
-        this._heatmapWrap.classList.remove('is-sweeping');
+        this._heatmapWrap.classList.remove('is-sweeping', 'is-docked');
       }
     }
     for (const e of this.els.values()) {
@@ -343,6 +354,94 @@ class YtdmRenderer {
     wrap.style.setProperty('--ytdm-hm-left', `${leftPx.toFixed(1)}px`);
     wrap.style.setProperty('--ytdm-hm-width', `${br.width.toFixed(1)}px`);
     wrap.style.setProperty('--ytdm-hm-bar-bottom', `${barBottomPx.toFixed(1)}px`);
+
+    // Tính chính xác khoảng trống giữa cụm nút trái và phải trong thanh điều khiển (tự bám theo khi sắp xếp bố cục!)
+    const wantDock = Boolean(this.settings.pinHeatmap && this.settings.heatmapInControls);
+    let canDock = false;
+    if (wantDock) {
+      const ctrlBar = this.player.querySelector('.ytp-chrome-controls');
+      const leftGrp = ctrlBar && ctrlBar.querySelector('.ytp-left-controls');
+      const rightGrp = ctrlBar && ctrlBar.querySelector('.ytp-right-controls');
+      if (ctrlBar && leftGrp && rightGrp) {
+        const cr = ctrlBar.getBoundingClientRect();
+        let leftEnd = pr.left + 12;
+        for (const ch of leftGrp.children) {
+          const r = ch.getBoundingClientRect();
+          if (r.width >= 6 && r.height >= 6 && r.right > leftEnd) leftEnd = r.right;
+        }
+        let rightStart = pr.right - 12;
+        for (const ch of rightGrp.children) {
+          const r = ch.getBoundingClientRect();
+          if (r.width >= 6 && r.height >= 6 && r.left < rightStart) rightStart = r.left;
+        }
+        const pad = 14;
+        const gapLeft = (leftEnd - pr.left) + pad;
+        const gapWidth = (rightStart - leftEnd) - pad * 2;
+        if (gapWidth >= 90 && cr.height >= 24) {
+          const dockBottom = Math.max(8, pr.bottom - cr.bottom + Math.max(0, (cr.height - 28) * 0.5));
+          wrap.style.setProperty('--ytdm-hm-dock-left', `${gapLeft.toFixed(1)}px`);
+          wrap.style.setProperty('--ytdm-hm-dock-width', `${gapWidth.toFixed(1)}px`);
+          wrap.style.setProperty('--ytdm-hm-dock-bottom', `${dockBottom.toFixed(1)}px`);
+          canDock = true;
+        }
+      }
+    }
+    wrap.classList.toggle('is-docked', canDock);
+  }
+
+  /* Cập nhật dải màu gradient ngang cho vùng đỉnh Top 1 (vàng) / Top 2 (tím) / Top 3 (trắng) trên nền sóng xanh */
+  _updateHeatmapGradients() {
+    const strokeGrad = this._heatmapStrokeGrad;
+    const fillGrad = this._heatmapFillGrad;
+    if (!strokeGrad || !fillGrad) return;
+    const NS = 'http://www.w3.org/2000/svg';
+    const baseCol = this.settings.heatmapColorBase || '#78cfff';
+    const baseStroke = baseCol;
+    const baseFill = baseCol;
+    const colors = [
+      this.settings.heatmapColorTop1 || '#ffd23f',
+      this.settings.heatmapColorTop2 || '#b86bff',
+      this.settings.heatmapColorTop3 || '#ffffff',
+    ];
+    const peaks = Array.isArray(this._heatmapPeakRatios) ? this._heatmapPeakRatios : [];
+    const items = [];
+    for (let i = 0; i < Math.min(3, peaks.length); i++) {
+      const p = Math.max(0.01, Math.min(0.99, peaks[i]));
+      items.push({ pos: p, color: colors[i] });
+    }
+    items.sort((a, b) => a.pos - b.pos);
+
+    const buildStops = (gradEl, baseCol) => {
+      gradEl.textContent = '';
+      const stops = [{ off: 0, col: baseCol }];
+      const spread = 0.058;
+      for (let i = 0; i < items.length; i++) {
+        const { pos, color } = items[i];
+        const prevEdge = i > 0 ? (items[i - 1].pos + pos) * 0.5 : 0;
+        const nextEdge = i + 1 < items.length ? (pos + items[i + 1].pos) * 0.5 : 1;
+        const leftOff = Math.max(prevEdge, pos - spread);
+        const rightOff = Math.min(nextEdge, pos + spread);
+        if (leftOff > stops[stops.length - 1].off + 0.002) {
+          stops.push({ off: leftOff, col: baseCol });
+        }
+        stops.push({ off: pos, col: color });
+        if (rightOff < nextEdge - 0.002 || i === items.length - 1) {
+          stops.push({ off: rightOff, col: baseCol });
+        }
+      }
+      if (stops[stops.length - 1].off < 1) {
+        stops.push({ off: 1, col: baseCol });
+      }
+      for (const st of stops) {
+        const el = document.createElementNS(NS, 'stop');
+        el.setAttribute('offset', `${(st.off * 100).toFixed(2)}%`);
+        el.setAttribute('stop-color', st.col);
+        gradEl.appendChild(el);
+      }
+    };
+
+    buildStops(strokeGrad, baseStroke);
+    buildStops(fillGrad, baseFill);
   }
 
   _ensureHeatmapEl() {
@@ -364,32 +463,115 @@ class YtdmRenderer {
     svg.setAttribute('preserveAspectRatio', 'none');
 
     const defs = document.createElementNS(NS, 'defs');
-    const grad = document.createElementNS(NS, 'linearGradient');
-    grad.setAttribute('id', 'ytdm-hm-grad');
-    grad.setAttribute('x1', '0');
-    grad.setAttribute('y1', '0');
-    grad.setAttribute('x2', '0');
-    grad.setAttribute('y2', '1');
-    const st1 = document.createElementNS(NS, 'stop');
-    st1.setAttribute('offset', '0%');
-    st1.setAttribute('stop-color', 'rgba(180, 228, 255, 0.56)');
-    const st2 = document.createElementNS(NS, 'stop');
-    st2.setAttribute('offset', '58%');
-    st2.setAttribute('stop-color', 'rgba(130, 200, 255, 0.22)');
-    const st3 = document.createElementNS(NS, 'stop');
-    st3.setAttribute('offset', '100%');
-    st3.setAttribute('stop-color', 'rgba(130, 200, 255, 0.0)');
-    grad.append(st1, st2, st3);
-    defs.appendChild(grad);
+    // Mặt nạ mờ dọc từ đỉnh xuống đáy cho phần tô nền sóng nhiệt
+    const vMaskGrad = document.createElementNS(NS, 'linearGradient');
+    vMaskGrad.setAttribute('id', 'ytdm-hm-vmask-grad');
+    vMaskGrad.setAttribute('x1', '0');
+    vMaskGrad.setAttribute('y1', '0');
+    vMaskGrad.setAttribute('x2', '0');
+    vMaskGrad.setAttribute('y2', '1');
+    const vm1 = document.createElementNS(NS, 'stop');
+    vm1.setAttribute('offset', '0%');
+    vm1.setAttribute('stop-color', '#ffffff');
+    vm1.setAttribute('stop-opacity', '0.62');
+    const vm2 = document.createElementNS(NS, 'stop');
+    vm2.setAttribute('offset', '58%');
+    vm2.setAttribute('stop-color', '#ffffff');
+    vm2.setAttribute('stop-opacity', '0.24');
+    const vm3 = document.createElementNS(NS, 'stop');
+    vm3.setAttribute('offset', '100%');
+    vm3.setAttribute('stop-color', '#ffffff');
+    vm3.setAttribute('stop-opacity', '0');
+    vMaskGrad.append(vm1, vm2, vm3);
 
+    const fillMask = document.createElementNS(NS, 'mask');
+    fillMask.setAttribute('id', 'ytdm-hm-fill-mask');
+    const maskRect = document.createElementNS(NS, 'rect');
+    maskRect.setAttribute('x', '0');
+    maskRect.setAttribute('y', '0');
+    maskRect.setAttribute('width', '1000');
+    maskRect.setAttribute('height', '32');
+    maskRect.setAttribute('fill', 'url(#ytdm-hm-vmask-grad)');
+    fillMask.appendChild(maskRect);
+
+    // Gradient ngang tô màu riêng vùng đỉnh Top 1 (vàng) / Top 2 (tím) / Top 3 (trắng) trên nền xanh
+    const fillGrad = document.createElementNS(NS, 'linearGradient');
+    fillGrad.setAttribute('id', 'ytdm-hm-fill-grad');
+    fillGrad.setAttribute('x1', '0');
+    fillGrad.setAttribute('y1', '0');
+    fillGrad.setAttribute('x2', '1');
+    fillGrad.setAttribute('y2', '0');
+
+    const strokeGrad = document.createElementNS(NS, 'linearGradient');
+    strokeGrad.setAttribute('id', 'ytdm-hm-stroke-grad');
+    strokeGrad.setAttribute('x1', '0');
+    strokeGrad.setAttribute('y1', '0');
+    strokeGrad.setAttribute('x2', '1');
+    strokeGrad.setAttribute('y2', '0');
+
+    // Gradient trực tiếp cho stroke vệt sáng nhớt (không dùng <mask> để drop-shadow tỏa mềm 100%, không bao giờ lộ đường cắt!)
+    const hoverGrad = document.createElementNS(NS, 'linearGradient');
+    hoverGrad.setAttribute('id', 'ytdm-hm-hover-grad');
+    hoverGrad.setAttribute('gradientUnits', 'userSpaceOnUse');
+    hoverGrad.setAttribute('x1', '0');
+    hoverGrad.setAttribute('y1', '0');
+    hoverGrad.setAttribute('x2', '1000');
+    hoverGrad.setAttribute('y2', '0');
+    const hoverStops = [];
+    for (let i = 0; i < 5; i++) {
+      const hs = document.createElementNS(NS, 'stop');
+      hs.setAttribute('offset', '0%');
+      hs.setAttribute('stop-color', '#ffffff');
+      hs.setAttribute('stop-opacity', '0');
+      hoverGrad.appendChild(hs);
+      hoverStops.push(hs);
+    }
+
+    defs.append(vMaskGrad, fillMask, fillGrad, strokeGrad, hoverGrad);
+
+    const baseGroup = document.createElementNS(NS, 'g');
+    baseGroup.setAttribute('class', 'ytdm-heatmap-base-group');
     const fillPath = document.createElementNS(NS, 'path');
-    fillPath.setAttribute('fill', 'url(#ytdm-hm-grad)');
+    fillPath.setAttribute('fill', 'url(#ytdm-hm-fill-grad)');
+    fillPath.setAttribute('mask', 'url(#ytdm-hm-fill-mask)');
     const strokePath = document.createElementNS(NS, 'path');
     strokePath.setAttribute('fill', 'none');
-    strokePath.setAttribute('stroke', 'rgba(220, 242, 255, 0.85)');
-    strokePath.setAttribute('stroke-width', '1.6');
+    strokePath.setAttribute('stroke', 'url(#ytdm-hm-stroke-grad)');
+    strokePath.setAttribute('stroke-width', '1.7');
     strokePath.setAttribute('vector-effect', 'non-scaling-stroke');
-    svg.append(defs, fillPath, strokePath);
+    baseGroup.append(fillPath, strokePath);
+
+    const hoverGlowPath = document.createElementNS(NS, 'path');
+    hoverGlowPath.setAttribute('class', 'ytdm-heatmap-hover-glow');
+    hoverGlowPath.setAttribute('fill', 'none');
+    hoverGlowPath.setAttribute('stroke', 'url(#ytdm-hm-hover-grad)');
+    hoverGlowPath.setAttribute('stroke-width', '2.8');
+    hoverGlowPath.setAttribute('stroke-linecap', 'round');
+    hoverGlowPath.setAttribute('vector-effect', 'non-scaling-stroke');
+    hoverGlowPath.style.display = 'none';
+    svg.append(defs, baseGroup, hoverGlowPath);
+
+    this._heatmapFillGrad = fillGrad;
+    this._heatmapStrokeGrad = strokeGrad;
+    this._heatmapHoverGlow = hoverGlowPath;
+    this._heatmapHoverStops = hoverStops;
+    this._hmHoverActive = false;
+    this._hmHoverTarget = -1;
+    this._hmHoverHead = -1;
+    this._hmHoverTail = -1;
+    this._hmHoverAlpha = 0;
+    this._updateHeatmapGradients();
+
+    // Theo dõi thay đổi bố cục thanh điều khiển (khi kéo sắp xếp nút ở KiraGlass) để sóng nhiệt luôn nằm đúng chỗ trống!
+    const ctrlBar = this.player.querySelector('.ytp-chrome-controls');
+    if (ctrlBar && !this._hmControlsObs) {
+      this._hmControlsObs = new MutationObserver(() => {
+        if (this.settings.pinHeatmap && this.settings.heatmapInControls) {
+          this._syncHeatmapBounds();
+        }
+      });
+      this._hmControlsObs.observe(ctrlBar, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
+    }
 
     const tip = document.createElement('div');
     tip.className = 'ytdm-heatmap-tip';
@@ -407,7 +589,7 @@ class YtdmRenderer {
     dot.className = 'ytdm-heatmap-dot';
     dot.setAttribute('aria-hidden', 'true');
 
-    wrap.append(svg, spark, dot, tip);
+    wrap.append(svg, spark, dot);
     // Gắn trực tiếp vào #movie_player (thay vì .ytp-progress-bar-container) để khi KHÔNG cài KiraGlass
     // và thanh điều khiển YouTube tự ẩn (.ytp-autohide), sóng nhiệt vẫn nổi gọn sát mép dưới video!
     this.player.appendChild(wrap);
@@ -415,6 +597,7 @@ class YtdmRenderer {
     this._heatmapWrap = wrap;
     this._heatmapFill = fillPath;
     this._heatmapStroke = strokePath;
+    this._heatmapSpark = spark;
     this._heatmapDot = dot;
     this._lastHeatmapDotRatio = -1;
     this._heatmapTip = tip;
@@ -442,6 +625,14 @@ class YtdmRenderer {
       const r = barBox.getBoundingClientRect();
       if (r.width < 20) return;
       const frac = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+      // Cập nhật mục tiêu cho dải sáng trắng loang nhớt dọc đường sóng nhiệt
+      this._hmHoverTarget = frac;
+      if (!this._hmHoverActive || this._hmHoverHead < 0) {
+        this._hmHoverHead = frac;
+        this._hmHoverTail = frac;
+      }
+      this._hmHoverActive = true;
+      this._wakeLoop();
       const idx = Math.min(bins.length - 1, Math.floor(frac * bins.length));
       // Tìm ô nổi bật nhất trong phạm vi ±1 quanh con trỏ để dễ bắt trúng đỉnh sóng
       let best = bins[idx];
@@ -450,33 +641,20 @@ class YtdmRenderer {
         if (nb && nb.count > (best ? best.count : 0)) best = nb;
       }
       if (!best || best.count < 1 || best.norm < 0.16) {
-        tip.classList.remove('show');
+        if (!this._heatmapPeakTipTimer) tip.classList.remove('show');
         return;
       }
-      tipMeta.textContent = this._tr('heatmapPeak', {
-        time: this._fmtHeatmapTime(best.peakTime),
-        n: String(best.count),
-      });
-      const q = best.topQuote || '';
-      tipQuote.textContent = q ? `“${q.length > 42 ? q.slice(0, 41) + '…' : q}”` : '';
-
-      // Tự né toàn bộ khung thumbnail xem trước & nhãn thời gian của YouTube (nổi gọn lên trên hẳn .ytp-tooltip!)
-      let tipBottom = 42;
-      const ytTip = this.player && this.player.querySelector('.ytp-tooltip:not(.ytp-preview-empty)');
-      if (ytTip && ytTip.style.display !== 'none' && ytTip.offsetHeight > 20) {
-        const tr = ytTip.getBoundingClientRect();
-        if (tr.height > 20 && tr.top < r.top) {
-          tipBottom = Math.max(42, Math.round(r.top - tr.top + 10));
-        }
+      if (this._heatmapPeakTipTimer) {
+        clearTimeout(this._heatmapPeakTipTimer);
+        this._heatmapPeakTipTimer = 0;
       }
-      tip.style.bottom = tipBottom + 'px';
-      const pct = Math.max(12, Math.min(88, frac * 100));
-      tip.style.left = pct.toFixed(1) + '%';
-      tip.classList.add('show');
+      this._showHeatmapTipForBin(best, '');
     };
     this._onHeatmapLeave = () => {
       wrap.classList.remove('is-hovering');
       tip.classList.remove('show');
+      this._hmHoverActive = false;
+      this._wakeLoop();
     };
     barBox.addEventListener('pointerenter', this._onHeatmapEnter, { passive: true });
     barBox.addEventListener('pointermove', this._onHeatmapMove, { passive: true });
@@ -495,6 +673,8 @@ class YtdmRenderer {
     wrap.classList.remove('is-sweeping');
     void wrap.offsetWidth;
     wrap.classList.add('is-sweeping');
+    this._hmSweepStartMs = performance.now();
+    this._wakeLoop();
     this._heatmapSweepTimer = setTimeout(() => {
       this._heatmapSweepTimer = 0;
       if (this._heatmapWrap) this._heatmapWrap.classList.remove('is-sweeping');
@@ -525,6 +705,150 @@ class YtdmRenderer {
     dStroke += ` L ${lastX.toFixed(1)},${ys[BINS - 1].toFixed(1)} L 1000,32`;
     this._heatmapStroke.setAttribute('d', dStroke);
     this._heatmapFill.setAttribute('d', dStroke + ' Z');
+    if (this._heatmapHoverGlow) this._heatmapHoverGlow.setAttribute('d', dStroke);
+  }
+
+  /* Hiệu ứng phát sáng trắng dọc đường sóng bám theo điểm hover timeline, chấm trượt khi tua, hoặc tia sáng trượt mở đầu */
+  _stepHeatmapHoverGlow(dt) {
+    const glow = this._heatmapHoverGlow;
+    const stops = this._heatmapHoverStops;
+    if (!glow || !stops || stops.length < 5) return false;
+
+    // Ưu tiên 1: Animation trượt sáng mở đầu dọc chính đường cong sóng nhiệt với độ glow cao + đầu shine to rực rỡ!
+    const sparkEl = this._heatmapSpark;
+    if (this._hmSweepStartMs > 0) {
+      const elapsed = (performance.now() - this._hmSweepStartMs) / 1000;
+      if (elapsed >= 1.04) {
+        this._hmSweepStartMs = 0;
+        glow.classList.remove('is-sweep-glow');
+        if (sparkEl && sparkEl.style.display !== 'none') sparkEl.style.display = 'none';
+      } else {
+        // Đường cong tốc độ khớp sát với cubic-bezier(0.38, 0, 0.08, 1) của clip-path mở đầu
+        const u = Math.max(0, Math.min(1, elapsed));
+        const p = 1 - Math.pow(1 - u, 3.05);
+        const head = p;
+        const tail = Math.max(0, p - 0.18);
+        const a = u < 0.08 ? (u / 0.08) : (elapsed > 0.78 ? Math.max(0, (1.04 - elapsed) / 0.26) : 1);
+        if (glow.style.display === 'none') glow.style.display = '';
+        glow.classList.add('is-sweep-glow');
+        const clamp01 = (v) => Math.max(0, Math.min(1, v));
+        stops[0].setAttribute('offset', `${(clamp01(tail - 0.05) * 100).toFixed(2)}%`);
+        stops[0].setAttribute('stop-opacity', '0');
+        stops[1].setAttribute('offset', `${(clamp01(tail) * 100).toFixed(2)}%`);
+        stops[1].setAttribute('stop-opacity', (0.45 * a).toFixed(3));
+        stops[2].setAttribute('offset', `${(clamp01((tail + head) * 0.5) * 100).toFixed(2)}%`);
+        stops[2].setAttribute('stop-opacity', (0.85 * a).toFixed(3));
+        stops[3].setAttribute('offset', `${(clamp01(head) * 100).toFixed(2)}%`);
+        stops[3].setAttribute('stop-opacity', a.toFixed(3));
+        stops[4].setAttribute('offset', `${(clamp01(head + 0.018) * 100).toFixed(2)}%`);
+        stops[4].setAttribute('stop-opacity', '0');
+
+        // Đặt điểm đầu shine to rực rỡ bám khít đúng tọa độ (head, yCurve(head)) trên đường sóng!
+        if (sparkEl && this._heatmapCurveYs && this._heatmapCurveYs.length) {
+          const ys = this._heatmapCurveYs;
+          const n = ys.length;
+          const pos = head * n;
+          let ySvg = 31;
+          if (pos <= 0.5) {
+            ySvg = 32 + (ys[0] - 32) * Math.max(0, pos / 0.5);
+          } else if (pos >= n - 0.5) {
+            ySvg = ys[n - 1] + (32 - ys[n - 1]) * Math.min(1, (pos - (n - 0.5)) / 0.5);
+          } else if (pos < 1) {
+            const midY = (ys[0] + ys[1]) * 0.5;
+            ySvg = ys[0] + (midY - ys[0]) * ((pos - 0.5) / 0.5);
+          } else if (pos >= n - 1) {
+            const midY = (ys[n - 2] + ys[n - 1]) * 0.5;
+            ySvg = midY + (ys[n - 1] - midY) * (pos - (n - 1));
+          } else {
+            const idx = Math.max(1, Math.min(n - 2, Math.floor(pos)));
+            const t = pos - idx;
+            const y0 = (ys[idx - 1] + ys[idx]) * 0.5;
+            const y1 = ys[idx];
+            const y2 = (ys[idx] + ys[idx + 1]) * 0.5;
+            const inv = 1 - t;
+            ySvg = inv * inv * y0 + 2 * inv * t * y1 + t * t * y2;
+          }
+          const sc = (0.75 + Math.sin(u * Math.PI) * 0.65).toFixed(3);
+          if (sparkEl.style.display !== 'block') sparkEl.style.display = 'block';
+          sparkEl.style.left = `${(head * 100).toFixed(2)}%`;
+          sparkEl.style.top = `${((ySvg / 32) * 100).toFixed(2)}%`;
+          sparkEl.style.opacity = a.toFixed(3);
+          sparkEl.style.transform = `translate(-50%, -50%) scale(${sc})`;
+        }
+        return true;
+      }
+    }
+    glow.classList.remove('is-sweep-glow');
+    if (sparkEl && sparkEl.style.display !== 'none') sparkEl.style.display = 'none';
+
+    const activeNow = Boolean(this._hmHoverActive || this._hmSeekGlow);
+    const targetAlpha = activeNow ? 1 : 0;
+    const alphaRate = activeNow ? 18 : 3.8;
+    this._hmHoverAlpha += (targetAlpha - this._hmHoverAlpha) * (1 - Math.exp(-dt * alphaRate));
+
+    if (!activeNow && this._hmHoverAlpha < 0.008) {
+      this._hmHoverAlpha = 0;
+      this._hmHoverHead = -1;
+      this._hmHoverTail = -1;
+      if (glow.style.display !== 'none') glow.style.display = 'none';
+      return false;
+    }
+
+    const activeTarget = this._hmHoverActive ? this._hmHoverTarget : this._hmSeekGlowTarget;
+    if (activeTarget >= 0) {
+      if (this._hmHoverHead < 0) {
+        this._hmHoverHead = activeTarget;
+        this._hmHoverTail = activeTarget;
+      } else {
+        // Đầu sáng bám nhanh theo con trỏ / chấm trượt, đuôi nhớt kéo trễ theo sau rồi tan dần!
+        const headRate = this._hmHoverActive ? 26 : 32;
+        this._hmHoverHead += (activeTarget - this._hmHoverHead) * (1 - Math.exp(-dt * headRate));
+        this._hmHoverTail += (this._hmHoverHead - this._hmHoverTail) * (1 - Math.exp(-dt * 4.2));
+      }
+    }
+
+    if (glow.style.display === 'none') glow.style.display = '';
+    const head = Math.max(0, Math.min(1, this._hmHoverHead));
+    const tail = Math.max(0, Math.min(1, this._hmHoverTail));
+    const a = Math.max(0, Math.min(1, this._hmHoverAlpha));
+    const padHead = 0.026;
+    const padTail = 0.042;
+    const clamp01 = (v) => Math.max(0, Math.min(1, v));
+
+    if (head >= tail) {
+      const s0 = clamp01(tail - padTail);
+      const s1 = clamp01(tail);
+      const s2 = clamp01((tail + head) * 0.5);
+      const s3 = clamp01(head);
+      const s4 = clamp01(head + padHead);
+      stops[0].setAttribute('offset', `${(s0 * 100).toFixed(2)}%`);
+      stops[0].setAttribute('stop-opacity', '0');
+      stops[1].setAttribute('offset', `${(s1 * 100).toFixed(2)}%`);
+      stops[1].setAttribute('stop-opacity', (0.38 * a).toFixed(3));
+      stops[2].setAttribute('offset', `${(s2 * 100).toFixed(2)}%`);
+      stops[2].setAttribute('stop-opacity', (0.76 * a).toFixed(3));
+      stops[3].setAttribute('offset', `${(s3 * 100).toFixed(2)}%`);
+      stops[3].setAttribute('stop-opacity', a.toFixed(3));
+      stops[4].setAttribute('offset', `${(s4 * 100).toFixed(2)}%`);
+      stops[4].setAttribute('stop-opacity', '0');
+    } else {
+      const s0 = clamp01(head - padHead);
+      const s1 = clamp01(head);
+      const s2 = clamp01((tail + head) * 0.5);
+      const s3 = clamp01(tail);
+      const s4 = clamp01(tail + padTail);
+      stops[0].setAttribute('offset', `${(s0 * 100).toFixed(2)}%`);
+      stops[0].setAttribute('stop-opacity', '0');
+      stops[1].setAttribute('offset', `${(s1 * 100).toFixed(2)}%`);
+      stops[1].setAttribute('stop-opacity', a.toFixed(3));
+      stops[2].setAttribute('offset', `${(s2 * 100).toFixed(2)}%`);
+      stops[2].setAttribute('stop-opacity', (0.76 * a).toFixed(3));
+      stops[3].setAttribute('offset', `${(s3 * 100).toFixed(2)}%`);
+      stops[3].setAttribute('stop-opacity', (0.38 * a).toFixed(3));
+      stops[4].setAttribute('offset', `${(s4 * 100).toFixed(2)}%`);
+      stops[4].setAttribute('stop-opacity', '0');
+    }
+    return true;
   }
 
   _stepHeatmapMorph(dt) {
@@ -699,6 +1023,7 @@ class YtdmRenderer {
     if (!canMorphLive) {
       this._applyHeatmapSvgPath(curveYs);
     }
+    this._updateHeatmapGradients();
     this._syncHeatmapBounds();
     wrap.classList.toggle('is-pinned', Boolean(this.settings.pinHeatmap));
     wrap.classList.add('is-ready');
@@ -713,7 +1038,65 @@ class YtdmRenderer {
     }
   }
 
-  _triggerHeatmapPeakFlare() {
+  /* Hiển thị dòng chữ trích dẫn bình luận gọn dưới mép phải video (dùng chung cho cả hover timeline lẫn khi chạm đỉnh Top 1-2-3!) */
+  _showHeatmapTipForBin(best, accentColor = '') {
+    const tip = this._heatmapTip;
+    const tipMeta = this._heatmapTipMeta;
+    const tipQuote = this._heatmapTipQuote;
+    if (!tip || !tipMeta || !tipQuote || !best) return;
+    const nextMeta = this._tr('heatmapPeak', {
+      time: this._fmtHeatmapTime(best.peakTime),
+      n: String(best.count),
+    });
+    const q = best.topQuote || '';
+    const nextQuote = q ? `“${q.length > 38 ? q.slice(0, 37) + '…' : q}”` : '';
+    const changedText = (tipMeta.textContent !== nextMeta || tipQuote.textContent !== nextQuote);
+    if (changedText) {
+      tipMeta.textContent = nextMeta;
+      tipQuote.textContent = nextQuote;
+    }
+    tipMeta.style.color = accentColor || '';
+
+    const isFs = Boolean(document.fullscreenElement);
+    const above = !isFs
+      ? (document.querySelector('ytd-watch-metadata #above-the-fold')
+        || document.querySelector('#above-the-fold')
+        || document.querySelector('ytd-watch-metadata'))
+      : null;
+    const host = above || this.player;
+    const inPlayer = !above;
+    if (above && getComputedStyle(above).position === 'static') {
+      above.style.position = 'relative';
+    }
+    if (tip.parentElement !== host) {
+      host.appendChild(tip);
+    }
+    tip.classList.toggle('ytdm-heatmap-tip-in-player', inPlayer);
+
+    const toastNode = host.querySelector(':scope > .ytdm-toast');
+    const toastVisible = Boolean(toastNode && toastNode.classList.contains('show'));
+    if (toastVisible) {
+      const tw = toastNode.getBoundingClientRect().width || 0;
+      const baseRight = inPlayer ? 20 : 2;
+      tip.style.right = `${Math.round(baseRight + tw + 16)}px`;
+      tip.classList.toggle('is-space-flight', toastNode.classList.contains('is-space-flight'));
+      tip.classList.toggle('is-hyper-mid', toastNode.classList.contains('is-hyper-mid'));
+      tip.classList.toggle('is-hyper-max', toastNode.classList.contains('is-hyper-max'));
+      const sh = toastNode.style.getPropertyValue('--ytdm-shake');
+      if (sh) tip.style.setProperty('--ytdm-shake', sh);
+    } else {
+      tip.style.right = inPlayer ? '20px' : '2px';
+      tip.classList.remove('is-space-flight', 'is-hyper-mid', 'is-hyper-max');
+    }
+    if (changedText && tip.classList.contains('show') && !tip.classList.contains('is-space-flight')) {
+      tip.classList.remove('is-tip-swap');
+      void tip.offsetWidth;
+      tip.classList.add('is-tip-swap');
+    }
+    tip.classList.add('show');
+  }
+
+  _triggerHeatmapPeakFlare(peakRank = 0, peakRatio = -1) {
     const dot = this._heatmapDot;
     if (dot) {
       dot.classList.remove('is-peak-flare');
@@ -728,14 +1111,39 @@ class YtdmRenderer {
     if (this.settings.soundEffects !== false && typeof ytdmSound !== 'undefined') {
       ytdmSound.playHeatmapPeak();
     }
+    // Tự động hiển thị bình luận nổi bật của đỉnh Top 1-2-3 ngay dưới mép phải video khi chấm loé sáng!
+    const bins = this._heatmapBins;
+    if (bins && bins.length && peakRatio >= 0 && !this._hmHoverActive) {
+      const idx = Math.max(0, Math.min(bins.length - 1, Math.floor(peakRatio * bins.length)));
+      let best = bins[idx];
+      for (const off of [-1, 1]) {
+        const nb = bins[idx + off];
+        if (nb && nb.count > (best ? best.count : 0)) best = nb;
+      }
+      if (best && best.count > 0) {
+        const peakCols = [
+          this.settings.heatmapColorTop1 || '#ffd23f',
+          this.settings.heatmapColorTop2 || '#b86bff',
+          this.settings.heatmapColorTop3 || '#ffffff',
+        ];
+        this._showHeatmapTipForBin(best, peakCols[peakRank] || '');
+        if (this._heatmapPeakTipTimer) clearTimeout(this._heatmapPeakTipTimer);
+        this._heatmapPeakTipTimer = setTimeout(() => {
+          this._heatmapPeakTipTimer = 0;
+          if (!this._hmHoverActive && this._heatmapTip) {
+            this._heatmapTip.classList.remove('show');
+          }
+        }, 3000);
+      }
+    }
   }
 
-  _updateHeatmapDot(curTime) {
+  _updateHeatmapDot(curTime, dt = 0.016) {
     const dot = this._heatmapDot;
     const ys = this._heatmapCurveYs;
-    if (!dot || !ys || !ys.length || !this._heatmapWrap || !this._heatmapWrap.classList.contains('is-ready')) return;
+    if (!dot || !ys || !ys.length || !this._heatmapWrap || !this._heatmapWrap.classList.contains('is-ready')) return false;
     const dur = this.video && Number.isFinite(this.video.duration) && this.video.duration > 0 ? this.video.duration : 0;
-    if (!dur) return;
+    if (!dur) return false;
     const ratio = Math.max(0, Math.min(1, (curTime || 0) / dur));
 
     // Khi tắt luôn hiển thị sóng nhiệt (pinHeatmap = false):
@@ -774,7 +1182,7 @@ class YtdmRenderer {
         for (let i = 0; i < peaks.length; i++) {
           if (prevRatio < peaks[i] && ratio >= peaks[i]) {
             this._heatmapLastPeakMs = nowMs;
-            this._triggerHeatmapPeakFlare();
+            this._triggerHeatmapPeakFlare(i, peaks[i]);
             break;
           }
         }
@@ -786,16 +1194,47 @@ class YtdmRenderer {
     const isHeatmapVisible = isPinnedHm || shouldPeek || this._heatmapWrap.classList.contains('is-hovering');
     if (!isHeatmapVisible) {
       this._lastHeatmapDotRatio = -1;
-      return;
+      this._hmDotVisualRatio = ratio;
+      this._hmSeekGlow = false;
+      return false;
     }
 
-    if (Math.abs(ratio - (this._lastHeatmapDotRatio ?? -1)) < 0.0008) return;
-    this._lastHeatmapDotRatio = ratio;
+    // Khi tua bằng phím / nút giữa / bấm thanh timeline đỏ:
+    // Chấm trắng trượt mượt dọc theo đường cong sóng nhiệt kèm dải sáng trắng vết nhớt trễ!
+    if (this._hmDotVisualRatio == null || this._hmDotVisualRatio < 0) {
+      this._hmDotVisualRatio = ratio;
+    }
+    const diffRatio = ratio - this._hmDotVisualRatio;
+    let isGliding = false;
+    if (Math.abs(diffRatio) > 0.008) {
+      if (!this._hmSeekGlow && !this._hmHoverActive) {
+        this._hmHoverHead = this._hmDotVisualRatio;
+        this._hmHoverTail = this._hmDotVisualRatio;
+      }
+      this._hmSeekGlow = true;
+    }
+    if (this._hmSeekGlow) {
+      this._hmDotVisualRatio += diffRatio * (1 - Math.exp(-Math.min(0.05, dt || 0.016) * 12.5));
+      this._hmSeekGlowTarget = this._hmDotVisualRatio;
+      if (Math.abs(ratio - this._hmDotVisualRatio) < 0.0012) {
+        this._hmDotVisualRatio = ratio;
+        this._hmSeekGlowTarget = ratio;
+        this._hmSeekGlow = false;
+      } else {
+        isGliding = true;
+      }
+    } else {
+      this._hmDotVisualRatio = ratio;
+    }
+
+    const drawRatio = Math.max(0, Math.min(1, this._hmDotVisualRatio));
+    if (!isGliding && Math.abs(drawRatio - (this._lastHeatmapDotRatio ?? -1)) < 0.0008) return false;
+    this._lastHeatmapDotRatio = drawRatio;
 
     // Tính chiều cao Y khớp chính xác 100% với đường cong quadratic midpoint spline của SVG
     // (để chấm trắng bám khít mặt sóng và đạt điểm cao nhất đúng ngay tại _heatmapPeakRatios)
     const n = ys.length;
-    const pos = ratio * n;
+    const pos = drawRatio * n;
     let ySvg;
     if (pos <= 0.5) {
       const frac = Math.max(0, pos / 0.5);
@@ -823,8 +1262,9 @@ class YtdmRenderer {
       ySvg = inv * inv * y0 + 2 * inv * u * y1 + u * u * y2;
     }
     const topPct = (ySvg / 32) * 100;
-    dot.style.left = (ratio * 100).toFixed(3) + '%';
+    dot.style.left = (drawRatio * 100).toFixed(3) + '%';
     dot.style.top = topPct.toFixed(2) + '%';
+    return isGliding;
   }
 
   _mergeDeferred() {
@@ -4493,7 +4933,8 @@ class YtdmRenderer {
     }
     const rate = this.video.playbackRate || 1;
     if (this._heatmapMorphing) this._stepHeatmapMorph(dt);
-    this._updateHeatmapDot(rawT);
+    const hmDotGliding = this._updateHeatmapDot(rawT, dt);
+    const hmHoverGlowing = this._stepHeatmapHoverGlow(dt) || hmDotGliding;
 
     // Nếu tua tiến/lùi đột ngột mà chưa kịp qua sự kiện seeking → vẫn kích hoạt quán tính non-linear
     const rawDelta = rawT - this._lastVideoTime;
@@ -4611,7 +5052,7 @@ class YtdmRenderer {
         }
         if (!anyEngaged) {
           // Video đang dừng hẳn & không còn hiệu ứng: NGỦ rAF hoàn toàn (0% CPU, tự thức dậy ngay khi Play/Seek/Click)!
-          if (!rawPlaying && !videoPlaying && !this._heatmapMorphing && this._lastIdleT === t && this._lastIdleLayoutLen === this.layout.length) {
+          if (!rawPlaying && !videoPlaying && !this._heatmapMorphing && !hmHoverGlowing && this._lastIdleT === t && this._lastIdleLayoutLen === this.layout.length) {
             return;
           }
           // Video đang phát đều: GPU Compositor tự vẽ 60-240 FPS, CPU chỉ quét spawn/dọn mỗi 60ms (~16Hz)
@@ -4740,6 +5181,7 @@ class YtdmRenderer {
     }
     this.ro.disconnect();
     if (this._adObserver) this._adObserver.disconnect();
+    if (this._hmControlsObs) this._hmControlsObs.disconnect();
     this.video.removeEventListener('seeking', this._onSeeking);
     if (this._wakeVideoEvts && this._onWake) {
       for (const ev of this._wakeVideoEvts) {
@@ -4764,6 +5206,7 @@ class YtdmRenderer {
       this._heatmapBarBox.removeEventListener('pointermove', this._onHeatmapMove);
       this._heatmapBarBox.removeEventListener('pointerleave', this._onHeatmapLeave);
     }
+    if (this._heatmapTip) this._heatmapTip.remove();
     if (this._heatmapWrap) this._heatmapWrap.remove();
   }
 }

@@ -3,6 +3,7 @@
 
   const CHECKS = ['enabled', 'showAvatar', 'showName', 'showMedia', 'showShadow', 'highlightComments', 'depthOfField', 'showComposer', 'virtualComment', 'dimOnPost', 'soundEffects', 'useTimestamps', 'showHeatmap', 'borrowLikeBar', 'borrowLikeSfx', 'extraIncludeText', 'extraIncludeTimestamps', 'extraIncludeMedia'];
   const RANGE_KEYS = ['density', 'speed', 'fontScale', 'opacity', 'area', 'maxChars', 'extraFetchLimit', 'dofBlur'];
+  const COLOR_KEYS = ['heatmapColorBase', 'heatmapColorTop1', 'heatmapColorTop2', 'heatmapColorTop3'];
   const STATIC_TEXT_IDS = [
     ['lbl-subtitle', 'subtitle'],
     ['lbl-language', 'language'],
@@ -32,6 +33,8 @@
     ['lbl-soundEffects', 'soundEffects'],
     ['lbl-useTimestamps', 'useTimestamps'],
     ['lbl-showHeatmap', 'showHeatmap'],
+    ['lbl-heatmapPeakColors', 'heatmapPeakColors'],
+    ['lbl-heatmapBaseLabel', 'heatmapBaseLabel'],
     ['lbl-borrowLikeBar', 'borrowLikeBar'],
     ['lbl-borrowLikeSfx', 'borrowLikeSfx'],
     ['lbl-tabSettings', 'tabSettings'],
@@ -229,6 +232,8 @@
     const dofOn = $('depthOfField') && $('depthOfField').checked;
     const dofWrap = $('dofBlurWrap');
     if (dofWrap) dofWrap.hidden = !dofOn;
+    const hmColorsWrap = $('heatmapColorsWrap');
+    if (hmColorsWrap) hmColorsWrap.hidden = !($('showHeatmap') && $('showHeatmap').checked);
     const dofVal = $('dofBlur') ? +$('dofBlur').value : 2.2;
     const d = +$('density').value;
     $('density-hint').textContent = t('densityHint', {
@@ -266,11 +271,18 @@
     currentLaunchAnim = s.launchAnim === 'float' ? 'float' : 'curved';
     for (const k of RANGE_KEYS) $(k).value = s[k];
     for (const k of CHECKS) $(k).checked = !!s[k];
+    for (const k of COLOR_KEYS) {
+      const cEl = $(k);
+      if (cEl) cEl.value = s[k] || YTDM_DEFAULTS[k];
+    }
     applyLanguage();
   }
 
   function save(key, value) {
-    chrome.storage.sync.set({ [key]: value });
+    try {
+      const p = chrome.storage.sync.set({ [key]: value });
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch (_) { /* ignore */ }
   }
 
   /* ---------- Quản lý Hồ sơ (lưu ở storage.local để không gây quá tải sync / treo YouTube) ---------- */
@@ -281,6 +293,10 @@
     };
     for (const k of RANGE_KEYS) raw[k] = +$(k).value;
     for (const k of CHECKS) raw[k] = $(k).checked;
+    for (const k of COLOR_KEYS) {
+      const cEl = $(k);
+      if (cEl) raw[k] = cEl.value;
+    }
     return ytdmSanitizeSettings(raw);
   }
 
@@ -661,6 +677,23 @@
       $(k).addEventListener('change', () => {
         updateLabels();
         save(k, $(k).checked);
+      });
+    }
+    const colorSaveTimers = {};
+    for (const k of COLOR_KEYS) {
+      const cEl = $(k);
+      if (!cEl) continue;
+      cEl.addEventListener('input', () => {
+        clearTimeout(colorSaveTimers[k]);
+        colorSaveTimers[k] = setTimeout(() => {
+          colorSaveTimers[k] = 0;
+          save(k, cEl.value);
+        }, 280);
+      });
+      cEl.addEventListener('change', () => {
+        clearTimeout(colorSaveTimers[k]);
+        colorSaveTimers[k] = 0;
+        save(k, cEl.value);
       });
     }
     $('reset').addEventListener('click', () => {

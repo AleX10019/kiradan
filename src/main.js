@@ -111,22 +111,35 @@
     } catch (_) { /* ignore */ }
   }
 
-  /* ---------- Toast (hiển thị tư cách phụ đề ở giữa phía dưới, đồng bộ kính KiraGlass) ---------- */
-  function notifyToastState(p, visible) {
-    if (!p) return;
-    try {
-      p.dispatchEvent(new CustomEvent('yt-danmaku-toast-change', {
-        bubbles: true,
-        detail: { visible: !!visible },
-      }));
-    } catch (_) { /* ignore */ }
+  /* ---------- Toast (chữ trạng thái tối giản dưới góc phải video, KHÔNG dùng khung phụ đề KiraGlass) ---------- */
+  function notifyToastState() { /* no-op: không còn gắn tư cách phụ đề kính */ }
+
+  let toastRelocateTimer = 0;
+
+  function findBelowVideoHost() {
+    const selectors = [
+      'ytd-watch-metadata #above-the-fold',
+      '#above-the-fold',
+      'ytd-watch-metadata',
+      '#primary-inner #below',
+      '#below',
+    ];
+    for (const sel of selectors) {
+      const nodes = document.querySelectorAll(sel);
+      for (const node of nodes) {
+        if (node && node.isConnected && node.offsetWidth > 60) {
+          return node;
+        }
+      }
+    }
+    return null;
   }
 
   function getToastHost(p) {
-    // Toàn màn hình: đặt gọn ở góc dưới phải bên trong player
+    // Toàn màn hình: đặt gọn ở góc dưới phải bên trong player (chữ tối giản không khung)
     if (document.fullscreenElement) return { host: p, inPlayer: true };
-    // Chế độ thường / rạp chiếu phim: đặt ngay khoảng trống dưới góc phải video (phía trên cụm nút Like/Share/Lưu)
-    const above = document.querySelector('ytd-watch-metadata #above-the-fold, #above-the-fold');
+    // Chế độ thường / rạp chiếu phim: luôn đặt ngay khoảng trống dưới góc phải video (phía trên cụm nút Like/Share/Lưu)
+    const above = findBelowVideoHost();
     if (above) {
       if (getComputedStyle(above).position === 'static') {
         above.style.position = 'relative';
@@ -135,6 +148,23 @@
     }
     return { host: p, inPlayer: true };
   }
+
+  function relocateToastHost() {
+    if (!toastEl || !toastEl.isConnected) return;
+    const p = getPlayer();
+    if (!p) return;
+    const { host, inPlayer } = getToastHost(p);
+    if (!host) return;
+    if (toastEl.parentElement !== host) {
+      host.appendChild(toastEl);
+    }
+    toastEl.classList.toggle('ytdm-toast-in-player', inPlayer);
+  }
+
+  document.addEventListener('fullscreenchange', () => {
+    relocateToastHost();
+    setTimeout(relocateToastHost, 120);
+  });
 
   function renderToastContent(el, text, isUpdate) {
     const str = String(text || '');
@@ -202,6 +232,10 @@
       host.appendChild(toastEl);
     }
     toastEl.classList.toggle('ytdm-toast-in-player', inPlayer);
+    if (inPlayer && !document.fullscreenElement) {
+      clearTimeout(toastRelocateTimer);
+      toastRelocateTimer = setTimeout(relocateToastHost, 320);
+    }
     const wasShown = toastEl.classList.contains('show');
     const nextText = String(msg || '');
     activeToastI18n = (lastTranslated && lastTranslated.text === nextText)
@@ -291,6 +325,8 @@
     if (st.warpRemoveTimer) clearTimeout(st.warpRemoveTimer);
     if (st.trackRaf) cancelAnimationFrame(st.trackRaf);
     if (toastEl) toastEl.classList.remove('is-space-flight', 'is-hyper-mid', 'is-hyper-max', 'is-warp-done-pop');
+    const hmTipClean = document.querySelector('.ytdm-heatmap-tip');
+    if (hmTipClean) hmTipClean.classList.remove('is-space-flight', 'is-hyper-mid', 'is-hyper-max');
     if (st.above && st.above.isConnected) {
       st.above.classList.remove('ytdm-borrow-space');
     }
@@ -951,9 +987,17 @@
         }
       }
       if (toastEl && toastEl.isConnected) {
-        toastEl.style.setProperty('--ytdm-shake', `${(0.35 + od * 1.45).toFixed(2)}px`);
+        const tShake = `${(0.35 + od * 1.45).toFixed(2)}px`;
+        toastEl.style.setProperty('--ytdm-shake', tShake);
         toastEl.classList.toggle('is-hyper-mid', isMid);
         toastEl.classList.toggle('is-hyper-max', isMax);
+        const hmTip = document.querySelector('.ytdm-heatmap-tip');
+        if (hmTip) {
+          hmTip.style.setProperty('--ytdm-shake', tShake);
+          hmTip.classList.toggle('is-space-flight', toastEl.classList.contains('is-space-flight'));
+          hmTip.classList.toggle('is-hyper-mid', isMid);
+          hmTip.classList.toggle('is-hyper-max', isMax);
+        }
       }
       if (borrowState.warpEl && borrowState.warpEl.isConnected) {
         borrowState.warpEl.classList.toggle('is-hyper-max', isMax);
@@ -989,6 +1033,8 @@
     st.fillEl.style.setProperty('--ytdm-borrow-pct', '100%');
     if (toastEl) {
       toastEl.classList.remove('is-space-flight', 'is-hyper-mid', 'is-hyper-max');
+      const hmTipEnd = document.querySelector('.ytdm-heatmap-tip');
+      if (hmTipEnd) hmTipEnd.classList.remove('is-space-flight', 'is-hyper-mid', 'is-hyper-max');
       if (wasExtra) {
         toastEl.classList.remove('is-warp-done-pop');
         void toastEl.offsetWidth;
@@ -1203,9 +1249,11 @@
     }
     if (!mainMenu) return;
     let row = mainMenu.querySelector(':scope > .ytdm-heatmap-pin-menuitem');
+    let dockRow = mainMenu.querySelector(':scope > .ytdm-heatmap-dock-menuitem');
     const visible = Boolean(settings.enabled && settings.showHeatmap !== false);
     if (!visible) {
       if (row) row.remove();
+      if (dockRow) dockRow.remove();
       return;
     }
     if (!row) {
@@ -1249,6 +1297,56 @@
     const labelEl = row.querySelector('.ytp-menuitem-label');
     if (labelEl) labelEl.textContent = t('settingsPinHeatmap');
     row.setAttribute('aria-checked', settings.pinHeatmap ? 'true' : 'false');
+
+    // Khi bật "Luôn hiển thị sóng nhiệt": tự bật nẩy thêm mục con "Đặt sóng nhiệt trong thanh điều khiển" ngay bên dưới!
+    if (settings.pinHeatmap) {
+      if (!dockRow) {
+        dockRow = document.createElement('div');
+        dockRow.className = 'ytp-menuitem ytdm-heatmap-dock-menuitem ytdm-hm-sub-pop';
+        dockRow.setAttribute('role', 'menuitemcheckbox');
+        dockRow.tabIndex = 0;
+
+        const dIcon = document.createElement('div');
+        dIcon.className = 'ytp-menuitem-icon';
+        dIcon.innerHTML =
+          '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+          '<rect x="2.5" y="13.5" width="4" height="5" rx="2"/>' +
+          '<rect x="17.5" y="13.5" width="4" height="5" rx="2"/>' +
+          '<path d="M8 17.5 C9.5 17.5 10.4 13.5 12 12 C13.6 13.5 14.5 17.5 16 17.5"/>' +
+          '</svg>';
+
+        const dLabel = document.createElement('div');
+        dLabel.className = 'ytp-menuitem-label';
+
+        const dContent = document.createElement('div');
+        dContent.className = 'ytp-menuitem-content';
+        const dToggle = document.createElement('div');
+        dToggle.className = 'ytp-menuitem-toggle-checkbox';
+        dContent.appendChild(dToggle);
+
+        dockRow.append(dIcon, dLabel, dContent);
+
+        const onToggleDock = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          try {
+            chrome.storage.sync.set({ heatmapInControls: !settings.heatmapInControls });
+          } catch (_) { /* ignore */ }
+        };
+        dockRow.addEventListener('click', onToggleDock);
+        dockRow.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') onToggleDock(e);
+        });
+        row.after(dockRow);
+      } else if (row.nextElementSibling !== dockRow) {
+        row.after(dockRow);
+      }
+      const dLbl = dockRow.querySelector('.ytp-menuitem-label');
+      if (dLbl) dLbl.textContent = t('settingsHeatmapInControls');
+      dockRow.setAttribute('aria-checked', settings.heatmapInControls ? 'true' : 'false');
+    } else if (dockRow) {
+      dockRow.remove();
+    }
   }
 
   function ensureToggle(player) {
